@@ -1,0 +1,7 @@
+[
+    {"name":"summit", "from":[560,280,860], "to":[561,280,860], "pitch":12, "settle":20},
+    {"name":"south", "from":[560,280,860], "to":[560,280,861], "pitch":20, "settle":4},
+    {"name":"west", "from":[560,280,860], "to":[559,280,860], "pitch":18, "settle":4},
+    {"name":"north", "from":[560,280,860], "to":[560,280,859], "pitch":14, "settle":4},
+    {"name":"arch", "from":[560,222,860], "to":[561,222,860], "pitch":4, "settle":4}
+]

@@ -1,0 +1,142 @@
+diff --git a/crates/horizon-world/src/worldgen/generator.rs b/crates/horizon-world/src/worldgen/generator.rs
+index e08281bb377d..450ddd291464 100644
+--- a/crates/horizon-world/src/worldgen/generator.rs
++++ b/crates/horizon-world/src/worldgen/generator.rs
+@@ -431,6 +431,7 @@ struct Pipeline<R: RandomSource> {
+     /// The terrain density's cell lattice each biome chunk's climate volume
+     /// sampled, for the noise fill of this chunk and its -X/-Z neighbours.
+     lattice_cache: LatticeCache,
++    sparse_lod: std::sync::OnceLock<bool>,
+     biome_work: ChunkWork,
+     carver_cache: CarverCache,
+     pub(super) decoration: Option<Arc<super::generator_decoration::Decoration>>,
+@@ -859,6 +860,7 @@ where
+             picker,
+             biome_cache: BiomeCache::new(),
+             lattice_cache: LatticeCache::new(),
++            sparse_lod: std::sync::OnceLock::new(),
+             biome_work: ChunkWork::new(),
+             carver_cache: CarverCache::new(),
+             decoration: None,
+@@ -2295,6 +2297,38 @@ impl<R: RandomSource> MaterialSurfaceQueries for SurfaceQueries<'_, '_, R> {
+     }
+ }
+ 
++fn sparse_preview(root: &Arc<dyn DensitySampler>, context: &SamplerContext) -> bool {
++    use std::fmt::Write;
++    struct Name(String);
++    impl Write for Name {
++        fn write_str(&mut self, s: &str) -> std::fmt::Result {
++            if self.0.len() >= 45 { return Err(std::fmt::Error); }
++            self.0.push_str(s);
++            Ok(())
++        }
++    }
++    let mut unknown = std::collections::BTreeSet::new();
++    let mut seen = std::collections::HashSet::new();
++    let mut stack = vec![(root, false)];
++    while let Some((sampler, single_y)) = stack.pop() {
++        if !seen.insert((Arc::as_ptr(sampler) as *const () as usize, single_y)) {
++            continue;
++        }
++        match sampler.sparse_batch_inputs(context, single_y) {
++            Some((child_y, inputs)) => {
++                stack.extend(inputs.into_iter().map(|input| (input, child_y)));
++            }
++            None => {
++                let mut msg = Name(String::new());
++                let _ = write!(&mut msg, "{sampler:?}");
++                unknown.insert(msg.0.split([' ', '(', '{']).next().unwrap().to_owned());
++            }
++        }
++    }
++    eprintln!("unproven batch: {unknown:?}");
++    true
++}
++
+ fn lap(clock: &mut std::time::Instant) -> std::time::Duration {
+     let now = std::time::Instant::now();
+     let elapsed = now - *clock;
+@@ -3067,8 +3101,9 @@ where
+         // deep rock. Parts thinner than the coarse step above an air sample
+         // (floating islands, overhang lips) can be missed; below the band, a
+         // column is one span of the default block.
++        const COARSE: i32 = 64;
++        let mut known = None;
+         let (band_min, band_max) = if approximate {
+-            const COARSE: i32 = 64;
+             let coarse_layers = (height + COARSE - 1) / COARSE + 1;
+             let coarse = DensityVolume::new(
+                 [nx, coarse_layers, nz],
+@@ -3093,6 +3128,18 @@ where
+                     }
+                 }
+             }
++            if self.mod_terrain.is_none()
++                && self.coordinate_map.is_none()
++                && *self.sparse_lod.get_or_init(|| {
++                    let on = sparse_preview(final_density, &context);
++                    if worker.lod_timings.is_some() {
++                        eprintln!("sparse sharing {on}");
++                    }
++                    on
++                })
++            {
++                known = Some((coarse_layers, coarse_densities));
++            }
+             if lowest > highest {
+                 (min, min + height)
+             } else {
+@@ -3112,9 +3159,49 @@ where
+             DensityVolume::new([nx, ny, nz], [ox, band_min, oz], [step_xz, step_y, step_xz])
+                 .map_err(stage("far density"))?;
+         let mut densities = vec![0.; volume.size()];
+-        final_density
+-            .sample_volume(&mut context, &mut densities, volume)
+-            .map_err(stage("far density"))?;
++        if let Some((coarse_layers, coarse)) = known {
++            // The band starts on a coarse layer. Fill only missing dyadic
++            // Y planes, always over exactly the original horizontal grid.
++            // A 32-block step needs only the midpoints of a 64-block pass.
++            let first = ((band_min - min) / COARSE) as usize;
++            let period = (COARSE / step_y) as usize;
++            for (to, from) in densities
++                .chunks_exact_mut(ny as usize)
++                .zip(coarse.chunks_exact(coarse_layers as usize))
++            {
++                for (slot, value) in to.iter_mut().step_by(period).zip(&from[first..]) {
++                    *slot = *value;
++                }
++            }
++            let mut row = Vec::new();
++            let mut gap = 1;
++            while gap < period && gap < ny as usize {
++                let layers = (ny as usize - gap).div_ceil(2 * gap);
++                let missing = DensityVolume::new(
++                    [nx, layers as i32, nz],
++                    [ox, band_min + gap as i32 * step_y, oz],
++                    [step_xz, 2 * gap as i32 * step_y, step_xz],
++                )
++                .map_err(stage("far density"))?;
++                row.resize(missing.size(), 0.);
++                final_density
++                    .sample_volume(&mut context, &mut row, missing)
++                    .map_err(stage("far density"))?;
++                for (to, from) in densities
++                    .chunks_exact_mut(ny as usize)
++                    .zip(row.chunks_exact(layers))
++                {
++                    for (slot, value) in to[gap..].iter_mut().step_by(2 * gap).zip(from) {
++                        *slot = *value;
++                    }
++                }
++                gap *= 2;
++            }
++        } else {
++            final_density
++                .sample_volume(&mut context, &mut densities, volume)
++                .map_err(stage("far density"))?;
++        }
+         if let (Some(t), Some(clock)) = (&mut worker.lod_timings, &mut clock) {
+             t.density += lap(clock);
+         }

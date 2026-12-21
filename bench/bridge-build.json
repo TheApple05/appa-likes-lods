@@ -1,0 +1,235 @@
+[
+  {
+    "name": "build-0",
+    "from": [
+      854,
+      292,
+      860
+    ],
+    "to": [
+      855,
+      292,
+      860
+    ],
+    "pitch": 23,
+    "setup": [
+      "fill 894 265 748 905 268 972 minecraft:deepslate_bricks",
+      "fill 893 269 748 906 269 972 minecraft:smooth_quartz",
+      "fill 894 270 748 905 270 972 minecraft:polished_andesite",
+      "fill 893 270 748 893 270 972 minecraft:quartz_stairs[facing=east]",
+      "fill 894 271 748 894 272 972 minecraft:iron_bars",
+      "fill 905 271 748 905 272 972 minecraft:iron_bars",
+      "fill 896 104 761 903 264 767 minecraft:stone_bricks",
+      "fill 895 246 760 904 251 768 minecraft:cut_copper",
+      "fill 894 252 759 905 264 769 minecraft:quartz_bricks",
+      "fill 897 244 757 902 264 760 minecraft:bricks",
+      "fill 897 249 753 902 264 756 minecraft:bricks",
+      "fill 897 254 749 902 264 752 minecraft:bricks",
+      "fill 897 244 768 902 264 771 minecraft:bricks",
+      "fill 897 249 772 902 264 775 minecraft:bricks",
+      "fill 897 254 776 902 264 779 minecraft:bricks",
+      "fill 897 258 780 902 264 783 minecraft:bricks",
+      "fill 897 261 784 902 264 787 minecraft:bricks",
+      "fill 897 263 788 902 264 791 minecraft:bricks",
+      "fill 893 271 762 895 311 766 minecraft:white_concrete",
+      "fill 893 312 762 895 313 766 minecraft:sea_lantern",
+      "fill 894 275 763 895 308 765 minecraft:air",
+      "fill 896 104 825 903 264 831 minecraft:stone_bricks",
+      "fill 895 246 824 904 251 832 minecraft:cut_copper",
+      "fill 894 252 823 905 264 833 minecraft:quartz_bricks",
+      "fill 897 244 821 902 264 824 minecraft:bricks",
+      "fill 897 249 817 902 264 820 minecraft:bricks",
+      "fill 897 254 813 902 264 816 minecraft:bricks",
+      "fill 897 258 809 902 264 812 minecraft:bricks"
+    ],
+    "settle": 4
+  },
+  {
+    "name": "build-1",
+    "from": [
+      854,
+      292,
+      860
+    ],
+    "to": [
+      855,
+      292,
+      860
+    ],
+    "pitch": 23,
+    "setup": [
+      "fill 897 261 805 902 264 808 minecraft:bricks",
+      "fill 897 263 801 902 264 804 minecraft:bricks",
+      "fill 897 244 832 902 264 835 minecraft:bricks",
+      "fill 897 249 836 902 264 839 minecraft:bricks",
+      "fill 897 254 840 902 264 843 minecraft:bricks",
+      "fill 897 258 844 902 264 847 minecraft:bricks",
+      "fill 897 261 848 902 264 851 minecraft:bricks",
+      "fill 897 263 852 902 264 855 minecraft:bricks",
+      "fill 893 271 826 895 311 830 minecraft:white_concrete",
+      "fill 893 312 826 895 313 830 minecraft:sea_lantern",
+      "fill 894 275 827 895 308 829 minecraft:air",
+      "fill 896 104 889 903 264 895 minecraft:stone_bricks",
+      "fill 895 246 888 904 251 896 minecraft:cut_copper",
+      "fill 894 252 887 905 264 897 minecraft:quartz_bricks",
+      "fill 897 244 885 902 264 888 minecraft:bricks",
+      "fill 897 249 881 902 264 884 minecraft:bricks",
+      "fill 897 254 877 902 264 880 minecraft:bricks",
+      "fill 897 258 873 902 264 876 minecraft:bricks",
+      "fill 897 261 869 902 264 872 minecraft:bricks",
+      "fill 897 263 865 902 264 868 minecraft:bricks",
+      "fill 897 244 896 902 264 899 minecraft:bricks",
+      "fill 897 249 900 902 264 903 minecraft:bricks",
+      "fill 897 254 904 902 264 907 minecraft:bricks",
+      "fill 897 258 908 902 264 911 minecraft:bricks",
+      "fill 897 261 912 902 264 915 minecraft:bricks",
+      "fill 897 263 916 902 264 919 minecraft:bricks",
+      "fill 893 271 890 895 311 894 minecraft:white_concrete",
+      "fill 893 312 890 895 313 894 minecraft:sea_lantern"
+    ],
+    "settle": 4
+  },
+  {
+    "name": "build-2",
+    "from": [
+      854,
+      292,
+      860
+    ],
+    "to": [
+      855,
+      292,
+      860
+    ],
+    "pitch": 23,
+    "setup": [
+      "fill 894 275 891 895 308 893 minecraft:air",
+      "fill 896 104 953 903 264 959 minecraft:stone_bricks",
+      "fill 895 246 952 904 251 960 minecraft:cut_copper",
+      "fill 894 252 951 905 264 961 minecraft:quartz_bricks",
+      "fill 897 244 949 902 264 952 minecraft:bricks",
+      "fill 897 249 945 902 264 948 minecraft:bricks",
+      "fill 897 254 941 902 264 944 minecraft:bricks",
+      "fill 897 258 937 902 264 940 minecraft:bricks",
+      "fill 897 261 933 902 264 936 minecraft:bricks",
+      "fill 897 263 929 902 264 932 minecraft:bricks",
+      "fill 897 244 960 902 264 963 minecraft:bricks",
+      "fill 897 249 964 902 264 967 minecraft:bricks",
+      "fill 897 254 968 902 264 971 minecraft:bricks",
+      "fill 893 271 954 895 311 958 minecraft:white_concrete",
+      "fill 893 312 954 895 313 958 minecraft:sea_lantern",
+      "fill 894 275 955 895 308 957 minecraft:air",
+      "fill 893 273 796 893 284 796 minecraft:oxidized_copper",
+      "fill 893 284 796 893 285 803 minecraft:red_concrete",
+      "fill 893 273 804 893 286 804 minecraft:oxidized_copper",
+      "fill 893 286 804 893 287 811 minecraft:red_concrete",
+      "fill 893 273 788 893 286 788 minecraft:oxidized_copper",
+      "fill 893 286 781 893 287 788 minecraft:red_concrete",
+      "fill 893 273 812 893 291 812 minecraft:oxidized_copper",
+      "fill 893 291 812 893 292 819 minecraft:red_concrete",
+      "fill 893 273 780 893 291 780 minecraft:oxidized_copper",
+      "fill 893 291 773 893 292 780 minecraft:red_concrete",
+      "fill 893 273 820 893 299 820 minecraft:oxidized_copper",
+      "fill 893 299 820 893 300 827 minecraft:red_concrete"
+    ],
+    "settle": 4
+  },
+  {
+    "name": "build-3",
+    "from": [
+      854,
+      292,
+      860
+    ],
+    "to": [
+      855,
+      292,
+      860
+    ],
+    "pitch": 23,
+    "setup": [
+      "fill 893 273 772 893 299 772 minecraft:oxidized_copper",
+      "fill 893 299 765 893 300 772 minecraft:red_concrete",
+      "fill 893 284 789 893 285 796 minecraft:red_concrete",
+      "fill 893 273 860 893 284 860 minecraft:oxidized_copper",
+      "fill 893 284 860 893 285 867 minecraft:red_concrete",
+      "fill 893 273 868 893 286 868 minecraft:oxidized_copper",
+      "fill 893 286 868 893 287 875 minecraft:red_concrete",
+      "fill 893 273 852 893 286 852 minecraft:oxidized_copper",
+      "fill 893 286 845 893 287 852 minecraft:red_concrete",
+      "fill 893 273 876 893 291 876 minecraft:oxidized_copper",
+      "fill 893 291 876 893 292 883 minecraft:red_concrete",
+      "fill 893 273 844 893 291 844 minecraft:oxidized_copper",
+      "fill 893 291 837 893 292 844 minecraft:red_concrete",
+      "fill 893 273 884 893 299 884 minecraft:oxidized_copper",
+      "fill 893 299 884 893 300 891 minecraft:red_concrete",
+      "fill 893 273 836 893 299 836 minecraft:oxidized_copper",
+      "fill 893 299 829 893 300 836 minecraft:red_concrete",
+      "fill 893 284 853 893 285 860 minecraft:red_concrete",
+      "fill 893 273 924 893 284 924 minecraft:oxidized_copper",
+      "fill 893 284 924 893 285 931 minecraft:red_concrete",
+      "fill 893 273 932 893 286 932 minecraft:oxidized_copper",
+      "fill 893 286 932 893 287 939 minecraft:red_concrete",
+      "fill 893 273 916 893 286 916 minecraft:oxidized_copper",
+      "fill 893 286 909 893 287 916 minecraft:red_concrete",
+      "fill 893 273 940 893 291 940 minecraft:oxidized_copper",
+      "fill 893 291 940 893 292 947 minecraft:red_concrete",
+      "fill 893 273 908 893 291 908 minecraft:oxidized_copper",
+      "fill 893 291 901 893 292 908 minecraft:red_concrete"
+    ],
+    "settle": 4
+  },
+  {
+    "name": "build-4",
+    "from": [
+      854,
+      292,
+      860
+    ],
+    "to": [
+      855,
+      292,
+      860
+    ],
+    "pitch": 23,
+    "setup": [
+      "fill 893 273 948 893 299 948 minecraft:oxidized_copper",
+      "fill 893 299 948 893 300 955 minecraft:red_concrete",
+      "fill 893 273 900 893 299 900 minecraft:oxidized_copper",
+      "fill 893 299 893 893 300 900 minecraft:red_concrete",
+      "fill 893 284 917 893 285 924 minecraft:red_concrete",
+      "fill 896 225 776 902 244 793 minecraft:blackstone",
+      "fill 896 227 778 902 242 791 minecraft:air",
+      "fill 896 227 778 896 242 791 minecraft:glass",
+      "fill 903 224 775 903 245 794 minecraft:orange_concrete",
+      "fill 896 225 800 902 244 817 minecraft:blackstone",
+      "fill 896 227 802 902 242 815 minecraft:air",
+      "fill 896 227 802 896 242 815 minecraft:cyan_stained_glass",
+      "fill 903 224 799 903 245 818 minecraft:orange_concrete",
+      "fill 896 225 824 902 244 841 minecraft:blackstone",
+      "fill 896 227 826 902 242 839 minecraft:air",
+      "fill 903 224 823 903 245 842 minecraft:orange_concrete",
+      "fill 890 223 902 893 224 946 minecraft:yellow_concrete",
+      "fill 890 225 902 893 225 946 minecraft:smooth_stone_slab",
+      "fill 890 229 902 890 229 946 minecraft:sea_lantern",
+      "fill 890 226 902 890 228 902 minecraft:cobblestone_wall",
+      "fill 890 226 946 890 228 946 minecraft:cobblestone_wall"
+    ],
+    "settle": 13
+  },
+  {
+    "name": "return-to-summit",
+    "from": [
+      560,
+      280,
+      860
+    ],
+    "to": [
+      561,
+      280,
+      860
+    ],
+    "pitch": 4,
+    "settle": 6
+  }
+]

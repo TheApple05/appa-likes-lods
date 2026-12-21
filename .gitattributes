@@ -1,0 +1,4 @@
+*.bundle binary
+*.patch -text
+horizon/26.3/** -text
+horizon/26.4.1/** -text

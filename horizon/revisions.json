@@ -1,0 +1,29 @@
+{
+  "upstream": "https://github.com/horizon-rust/horizon.git",
+  "branches": {
+    "26.4.1": {
+      "branch": "codex/appa-lods-next",
+      "base": "c2fa48c53ba54f2202b08cdba0fbcaf7ced29711",
+      "commit": "266c4b90102e9a054f5fdd0b44d3f8d301ee00da",
+      "tree": "45ee6d9992267fea17649f35080dac186ac023d1"
+    },
+    "26.3": {
+      "branch": "codex/appa-lods-263",
+      "base": "ac652f55d354b5b9a05a9d9493ea47e72e1df59f",
+      "commit": "1f7bc6e78f8f2b93a66c8cdd25672524cdfac673",
+      "tree": "30739a3a01d01c34a8bd39a8fdd37cd70437f475"
+    },
+    "earlier": {
+      "branch": "codex/appa-lods",
+      "base": "c2fa48c53ba54f2202b08cdba0fbcaf7ced29711",
+      "commit": "d33bd181cc6e65178790d4e37d7703a7e3ec2942",
+      "tree": "6dce11f1ac5da6d2720f78b8de79c8dff96a0332"
+    }
+  },
+  "retry": {
+    "base": "7bb1dbb16cee81d9f44b45553ab378e258aa8e16",
+    "patch": "source-retry.patch",
+    "sha256": "2d0f30145d2802cd6a3843c531c5b5f1572ac84957ec6221651d2ee0d43d1a04",
+    "stage": "pending in-game check"
+  }
+}

@@ -1,0 +1,200 @@
+diff --git a/crates/horizon-world/src/worldgen/generator.rs b/crates/horizon-world/src/worldgen/generator.rs
+index e08281bb377d..d37039cc8039 100644
+--- a/crates/horizon-world/src/worldgen/generator.rs
++++ b/crates/horizon-world/src/worldgen/generator.rs
+@@ -2012,6 +2012,42 @@ struct BiomeMemo {
+     /// quarts: per quart, those strays were most of the climate samples.)
+     cell: i32,
+ }
++/// Scratch for one far sampling thread. Reuse allocations only, never
++/// cached densities or quart answers from another tile. Switching detail
++/// modes replaces the context to match the selected plane-cache policy.
++struct LodScratch {
++    approximate: bool,
++    density: SamplerContext,
++    climate: SamplerContext,
++    lattice: Vec<f32>,
++    coarse: Vec<f32>,
++    probes: Vec<f32>,
++    interpolated: Vec<f32>,
++    memo: BiomeMemo,
++}
++
++impl LodScratch {
++    fn new(approximate: bool) -> Self {
++        Self {
++            approximate,
++            density: if approximate {
++                SamplerContext::sparse().with_planes()
++            } else {
++                SamplerContext::sparse()
++            },
++            climate: SamplerContext::cached(),
++            lattice: Vec::new(),
++            coarse: Vec::new(),
++            probes: Vec::new(),
++            interpolated: Vec::new(),
++            memo: BiomeMemo {
++                biomes: Default::default(),
++                cell: 0,
++            },
++        }
++    }
++}
++
+ /// The biome at `quart`, resolved once per quart (`Biomes::Memo`).
+ fn memo_biome(
+     data: &GeneratorData,
+@@ -2346,6 +2382,7 @@ pub(super) struct WorkerState {
+     timings: StageTimings,
+     lod_timings: Option<LodTimings>,
+     lod_rule: Option<Box<dyn Any + Send>>,
++    lod_scratch: Option<Box<LodScratch>>,
+     heights: FxHashMap<(i32, i32, u8), i32>,
+     /// Decorate with structure pieces only (for structure parity checks).
+     pub(super) structures_only: bool,
+@@ -3030,13 +3067,39 @@ where
+         }
+         let mut clock = worker.lod_timings.map(|_| std::time::Instant::now());
+         let mut geometry = Vec::with_capacity(side * side);
+-        // The coarse and band passes below share the 2D (x/z-only) parts.
+-        let mut context = if approximate {
+-            SamplerContext::sparse().with_planes()
++        let (min, height) = (self.settings.noise_min_y, self.settings.noise_height);
++        // A custom generator or an oversized diagnostic grid cannot raise
++        // the normal workers' retained memory bound.
++        let mut temporary;
++        let scratch = if side <= 16
++            && height <= 512
++            && self.mod_terrain.is_none()
++            && self.coordinate_map.is_none()
++            && self.data.bundled_surface
++        {
++            let slot = &mut worker.lod_scratch;
++            if slot.as_ref().is_some_and(|s| s.approximate != approximate) {
++                *slot = None;
++            }
++            slot.get_or_insert_with(|| Box::new(LodScratch::new(approximate)))
++                .as_mut()
+         } else {
+-            SamplerContext::sparse()
++            temporary = LodScratch::new(approximate);
++            &mut temporary
+         };
+-        let (min, height) = (self.settings.noise_min_y, self.settings.noise_height);
++        let LodScratch {
++            density: context,
++            climate: biome_context,
++            lattice: densities,
++            coarse: coarse_densities,
++            probes: own,
++            interpolated,
++            memo: biome_memo,
++            ..
++        } = scratch;
++        context.reset();
++        biome_context.reset();
++        biome_memo.biomes.clear();
+         let step_xz = width.max(4);
+         let ox = x.div_euclid(4) * 4;
+         let oz = z.div_euclid(4) * 4;
+@@ -3076,9 +3139,9 @@ where
+                 [step_xz, COARSE, step_xz],
+             )
+             .map_err(stage("far density"))?;
+-            let mut coarse_densities = vec![0.; coarse.size()];
++            coarse_densities.resize(coarse.size(), 0.0);
+             final_density
+-                .sample_volume(&mut context, &mut coarse_densities, coarse)
++                .sample_volume(context, coarse_densities, coarse)
+                 .map_err(stage("far density"))?;
+             let (mut lowest, mut highest) = (i32::MAX, i32::MIN);
+             for iz in 0..nz as usize {
+@@ -3111,9 +3174,9 @@ where
+         let volume =
+             DensityVolume::new([nx, ny, nz], [ox, band_min, oz], [step_xz, step_y, step_xz])
+                 .map_err(stage("far density"))?;
+-        let mut densities = vec![0.; volume.size()];
++        densities.resize(volume.size(), 0.0);
+         final_density
+-            .sample_volume(&mut context, &mut densities, volume)
++            .sample_volume(context, densities, volume)
+             .map_err(stage("far density"))?;
+         if let (Some(t), Some(clock)) = (&mut worker.lod_timings, &mut clock) {
+             t.density += lap(clock);
+@@ -3196,22 +3259,18 @@ where
+             let last = ny as usize - 1;
+             Some((layer(low), (layer(high) + 1).min(last)))
+         };
+-        let mut own = vec![0.; ny as usize];
+-        let mut interpolated = vec![0.; ny as usize];
++        own.resize(ny as usize, 0.0);
++        interpolated.resize(ny as usize, 0.0);
+         let mut resolver = self.source.resolver(
+             &self.climate,
+             self.router.get(RouterField::Erosion).as_ref(),
+         );
+-        let mut biome_context = SamplerContext::cached();
+-        let mut biome_memo = BiomeMemo {
+-            biomes: FxHashMap::default(),
+-            // Columns `width` blocks apart are width / 4 quarts apart; cells
+-            // stop at 64 blocks (wider ones moved a third of level 6's biomes).
+-            cell: if approximate && width >= 4 {
+-                width.min(16)
+-            } else {
+-                0
+-            },
++        // Columns width blocks apart are width / 4 quarts apart. Cap
++        // approximate sharing at 64 blocks to preserve narrow biome bands.
++        biome_memo.cell = if approximate && width >= 4 {
++            width.min(16)
++        } else {
++            0
+         };
+         for dz in 0..side {
+             for dx in 0..side {
+@@ -3238,7 +3297,7 @@ where
+                         )
+                         .map_err(stage("far density"))?;
+                         final_density
+-                            .sample_volume(&mut context, &mut own[..layers], column)
++                            .sample_volume(context, &mut own[..layers], column)
+                             .map_err(stage("far density"))?;
+                         interpolated[lo..=hi].copy_from_slice(&own[..layers]);
+                         if let (Some(t), Some(start)) = (&mut worker.lod_timings, start) {
+@@ -3319,8 +3378,8 @@ where
+                     memo_biome(
+                         &self.data,
+                         &mut resolver,
+-                        &mut biome_context,
+-                        &mut biome_memo,
++                        biome_context,
++                        biome_memo,
+                         self.zoom.quart_at_block(BlockPos::new(wx, height - 1, wz)),
+                     )
+                     .map_err(stage("far biome"))?
+@@ -3344,7 +3403,7 @@ where
+         let queries = SurfaceQueries {
+             pipeline: self,
+             temperatures: &mut worker.temperatures,
+-            biome: Biomes::Memo(&mut resolver, &mut biome_context, &mut biome_memo),
++            biome: Biomes::Memo(&mut resolver, biome_context, biome_memo),
+             uniform_biomes: None,
+             grid: None,
+             possible_ids: None,
+@@ -3935,6 +3994,7 @@ impl OverworldGenerator {
+                 timings: StageTimings::default(),
+                 lod_timings: None,
+                 lod_rule: None,
++                lod_scratch: None,
+                 structures_only: false,
+                 structure_mobs: None,
+                 heights: FxHashMap::default(),
+@@ -4146,6 +4206,7 @@ impl GeneratorWorker {
+         state.heights = FxHashMap::default();
+         state.surface_rule = None;
+         state.lod_rule = None;
++        state.lod_scratch = None;
+         state.uniform_biomes = UniformSurfaceBiomes::empty();
+         state.decor_standins = Vec::new();
+         state.decor_uniform_biomes = Vec::new();

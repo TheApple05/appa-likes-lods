@@ -1,0 +1,98 @@
+[
+  {
+    "name": "viaduct",
+    "from": [
+      560,
+      280,
+      860
+    ],
+    "to": [
+      561,
+      280,
+      860
+    ],
+    "pitch": 4,
+    "settle": 22,
+    "timeout": 25
+  },
+  {
+    "name": "underside",
+    "from": [
+      560,
+      205,
+      860
+    ],
+    "to": [
+      561,
+      205,
+      860
+    ],
+    "pitch": -10,
+    "settle": 4,
+    "timeout": 5
+  },
+  {
+    "name": "bridge-window",
+    "from": [
+      560,
+      242,
+      832
+    ],
+    "to": [
+      561,
+      242,
+      832
+    ],
+    "pitch": 0,
+    "settle": 4,
+    "timeout": 5
+  },
+  {
+    "name": "low-rail",
+    "from": [
+      623,
+      249,
+      864
+    ],
+    "to": [
+      624,
+      249,
+      864
+    ],
+    "pitch": -4,
+    "settle": 4,
+    "timeout": 5
+  },
+  {
+    "name": "high-rail",
+    "from": [
+      625,
+      301,
+      864
+    ],
+    "to": [
+      626,
+      301,
+      864
+    ],
+    "pitch": 9,
+    "settle": 4,
+    "timeout": 5
+  },
+  {
+    "name": "boundary-return",
+    "from": [
+      623,
+      249,
+      864
+    ],
+    "to": [
+      624,
+      249,
+      864
+    ],
+    "pitch": -4,
+    "settle": 4,
+    "timeout": 5
+  }
+]

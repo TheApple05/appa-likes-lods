@@ -1,0 +1,542 @@
+[
+  {
+    "name": "00-flight-00",
+    "from": [
+      560,
+      300,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      2720,
+      336,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "00-flight-01",
+    "from": [
+      2720,
+      336,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      4880,
+      372,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "00-flight-02",
+    "from": [
+      4880,
+      372,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      7040,
+      300,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "00-flight-03",
+    "from": [
+      7040,
+      300,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      9200,
+      336,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "00-flight-04",
+    "from": [
+      9200,
+      336,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      11360,
+      372,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "00-flight-05",
+    "from": [
+      11360,
+      372,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      9200,
+      336,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "00-flight-06",
+    "from": [
+      9200,
+      336,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      7040,
+      300,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "00-flight-07",
+    "from": [
+      7040,
+      300,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      4880,
+      372,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "00-flight-08",
+    "from": [
+      4880,
+      372,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      2720,
+      336,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "00-flight-09",
+    "from": [
+      2720,
+      336,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      560,
+      300,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "01-flight-00",
+    "from": [
+      560,
+      300,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      2720,
+      336,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "01-flight-01",
+    "from": [
+      2720,
+      336,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      4880,
+      372,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "01-flight-02",
+    "from": [
+      4880,
+      372,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      7040,
+      300,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "01-flight-03",
+    "from": [
+      7040,
+      300,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      9200,
+      336,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "01-flight-04",
+    "from": [
+      9200,
+      336,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      11360,
+      372,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "01-flight-05",
+    "from": [
+      11360,
+      372,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      9200,
+      336,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "01-flight-06",
+    "from": [
+      9200,
+      336,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      7040,
+      300,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "01-flight-07",
+    "from": [
+      7040,
+      300,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      4880,
+      372,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "01-flight-08",
+    "from": [
+      4880,
+      372,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      2720,
+      336,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "01-flight-09",
+    "from": [
+      2720,
+      336,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      560,
+      300,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "02-flight-00",
+    "from": [
+      560,
+      300,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      2720,
+      336,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "02-flight-01",
+    "from": [
+      2720,
+      336,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      4880,
+      372,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "02-flight-02",
+    "from": [
+      4880,
+      372,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      7040,
+      300,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "02-flight-03",
+    "from": [
+      7040,
+      300,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      9200,
+      336,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "02-flight-04",
+    "from": [
+      9200,
+      336,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      11360,
+      372,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "02-flight-05",
+    "from": [
+      11360,
+      372,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      9200,
+      336,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "02-flight-06",
+    "from": [
+      9200,
+      336,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      7040,
+      300,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "02-flight-07",
+    "from": [
+      7040,
+      300,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      4880,
+      372,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "02-flight-08",
+    "from": [
+      4880,
+      372,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      2720,
+      336,
+      860
+    ],
+    "seconds": 45
+  },
+  {
+    "name": "02-flight-09",
+    "from": [
+      2720,
+      336,
+      860
+    ],
+    "pitch": 15,
+    "far": 4194304,
+    "timeout": 15,
+    "dimension": "minecraft:overworld",
+    "to": [
+      560,
+      300,
+      860
+    ],
+    "seconds": 45
+  }
+]

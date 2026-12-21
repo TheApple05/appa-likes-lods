@@ -1,0 +1,5 @@
+[
+  {"name":"west-village", "from":[-536,192,56], "to":[-535,192,56], "pitch":17,"settle":52},
+  {"name":"east-coast", "from":[-488,135,40], "to":[-487,135,40], "pitch":16,"settle":26},
+  {"name":"outer-ridge", "from":[616,239,872], "to":[617,239,872], "pitch":14,"settle":46}
+]

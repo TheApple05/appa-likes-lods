@@ -1,0 +1,18 @@
+{
+  "required": true,
+  "package": "dev.horizonlab.bench.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "ServerLevelTickMixin"
+  ],
+  "client": [
+    "FrameHookMixin",
+    "WorldCaptureMixin",
+    "TickHookMixin",
+    "BenchWindowMixin",
+    "BenchInputMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

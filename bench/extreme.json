@@ -1,0 +1,12 @@
+[
+    {"name":"max-first-view","from":[560,280,860],"to":[1160,280,860],"pitch":12,"seconds":12,"timeout":90},
+    {"name":"max-turn","from":[1160,280,860],"to":[560,280,860],"pitch":14,"seconds":12,"timeout":10},
+    {"name":"1023-negative","far":1023,"from":[-4096,240,-2048],"to":[-4352,240,-2176],"pitch":10,"seconds":6,"timeout":28},
+    {"name":"1024-turn","far":1024,"from":[-4352,240,-2176],"to":[-4096,240,-2048],"pitch":10,"seconds":6,"timeout":12},
+    {"name":"1025-climb","far":1025,"from":[-4096,240,-2048],"to":[-3584,560,-2048],"pitch":23,"seconds":9,"timeout":15},
+    {"name":"4096-coast","far":4096,"from":[0,256,0],"to":[320,280,-128],"pitch":16,"seconds":7,"timeout":40},
+    {"name":"65536-diagonal","far":65536,"from":[-160,520,320],"to":[480,520,-320],"pitch":16,"seconds":10,"timeout":48},
+    {"name":"max-border","far":4194304,"from":[29997000,300,-29997000],"to":[29997320,300,-29997320],"pitch":11,"seconds":8,"timeout":90},
+    {"name":"return","far":256,"from":[560,280,860],"to":[752,280,860],"pitch":12,"seconds":6,"timeout":32},
+    {"name":"unload","far":0,"from":[752,280,860],"pitch":12,"yaw":90,"timeout":15}
+]

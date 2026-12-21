@@ -1,0 +1,198 @@
+[
+  {
+    "name": "summit",
+    "from": [
+      560,
+      280,
+      860
+    ],
+    "pitch": 14,
+    "far": 0,
+    "timeout": 3,
+    "dimension": "minecraft:overworld",
+    "to": [
+      560.0,
+      280.0,
+      820.0
+    ],
+    "seconds": 1,
+    "setup": [
+      "gamemode spectator @s"
+    ]
+  },
+  {
+    "name": "return",
+    "from": [
+      560,
+      280,
+      -1060
+    ],
+    "pitch": 15,
+    "far": 0,
+    "timeout": 3,
+    "dimension": "minecraft:overworld",
+    "to": [
+      560.0,
+      280.0,
+      -1020.0
+    ],
+    "seconds": 1
+  },
+  {
+    "name": "zoom",
+    "from": [
+      560,
+      280,
+      860
+    ],
+    "pitch": 12,
+    "far": 0,
+    "timeout": 3,
+    "dimension": "minecraft:overworld",
+    "yaw": -90,
+    "fov": 25
+  },
+  {
+    "name": "reverse",
+    "from": [
+      560,
+      280,
+      860
+    ],
+    "pitch": 14,
+    "far": 0,
+    "timeout": 3,
+    "dimension": "minecraft:overworld",
+    "yaw": 90,
+    "fov": 95
+  },
+  {
+    "name": "negative",
+    "from": [
+      -8600,
+      310,
+      -5400
+    ],
+    "pitch": 17,
+    "far": 0,
+    "timeout": 3,
+    "dimension": "minecraft:overworld",
+    "to": [
+      -8566.666666666666,
+      310.3125,
+      -5406.25
+    ],
+    "seconds": 1
+  },
+  {
+    "name": "border",
+    "from": [
+      29997000,
+      550,
+      -29997000
+    ],
+    "pitch": 18,
+    "far": 0,
+    "timeout": 3,
+    "dimension": "minecraft:overworld",
+    "to": [
+      29997035.416666668,
+      552.1875,
+      -29997035.416666668
+    ],
+    "seconds": 1
+  },
+  {
+    "name": "nether",
+    "from": [
+      0,
+      72,
+      0
+    ],
+    "pitch": 5,
+    "far": 0,
+    "timeout": 3,
+    "dimension": "minecraft:the_nether",
+    "to": [
+      0.0,
+      72.04166666666667,
+      24.666666666666668
+    ],
+    "seconds": 1
+  },
+  {
+    "name": "end-under",
+    "from": [
+      -328,
+      32,
+      0
+    ],
+    "pitch": -8,
+    "far": 0,
+    "timeout": 3,
+    "dimension": "minecraft:the_end",
+    "yaw": -90
+  },
+  {
+    "name": "islands",
+    "from": [
+      832,
+      126,
+      1296
+    ],
+    "pitch": 16,
+    "far": 0,
+    "timeout": 3,
+    "dimension": "minecraft:the_end",
+    "to": [
+      874.0416666666666,
+      126.41666666666667,
+      1296.0
+    ],
+    "seconds": 1
+  },
+  {
+    "name": "west",
+    "from": [
+      -536,
+      192,
+      56
+    ],
+    "pitch": 10,
+    "far": 0,
+    "timeout": 3,
+    "dimension": "minecraft:overworld",
+    "to": [
+      -573.7916666666666,
+      192.79166666666666,
+      56.0
+    ],
+    "seconds": 1
+  },
+  {
+    "name": "far-off",
+    "from": [
+      560,
+      280,
+      860
+    ],
+    "pitch": 12,
+    "far": 0,
+    "timeout": 2,
+    "dimension": "minecraft:overworld",
+    "yaw": -90
+  },
+  {
+    "name": "revisit",
+    "from": [
+      560,
+      280,
+      860
+    ],
+    "pitch": 12,
+    "far": 0,
+    "timeout": 3,
+    "dimension": "minecraft:overworld",
+    "yaw": -90
+  }
+]

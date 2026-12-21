@@ -1,0 +1,201 @@
+--- a/crates/horizon-client/src/game.rs
++++ b/crates/horizon-client/src/game.rs
+@@ -1196,6 +1196,7 @@
+     world_biomes_base: Option<Arc<Biomes>>,
+     streaming: Streaming,
+     lod: Option<horizon_client::lod::Lod>,
++    lod_request: Option<integrated::LodRequest>,
+     lod_source_attempted: bool,
+     lod_cache_invalidated: bool,
+     lod_cache_validated: bool,
+@@ -11775,6 +11776,7 @@
+             world,
+             streaming,
+             lod: None,
++            lod_request: None,
+             lod_source_attempted: false,
+             lod_cache_invalidated: false,
+             lod_cache_validated: false,
+--- a/crates/horizon-client/src/game/world/world_update.rs
++++ b/crates/horizon-client/src/game/world/world_update.rs
+@@ -116,6 +116,7 @@
+             remote.session.cancel_far_terrain();
+         }
+         self.lod = None;
++        self.lod_request = None;
+         self.lod_source_attempted = false;
+         self.lod_observe.clear();
+         self.far_beacons.clear();
+@@ -142,7 +143,7 @@
+         let in_world = self.renderer.is_some() && self.player.is_some() && self.title.is_none();
+         let enabled = in_world && self.far_terrain_choice().0 > 0;
+         if !enabled {
+-            if self.lod.is_some() || self.lod_source_attempted {
++            if self.lod.is_some() || self.lod_source_attempted || self.lod_request.is_some() {
+                 // Turning far terrain off drops its tiles here, not through
+                 // `Lod::removed`: that drop is the unload the pending
+                 // release waits to go quiet after (#19332).
+@@ -177,12 +178,15 @@
+         {
+             return;
+         }
+-        self.lod_source_attempted = true;
+-        let arm_first_load = std::mem::take(&mut self.lod_first_load);
+         self.lod_level = None;
+         let dim = self.dim;
+         let source = match (&self.integrated, self.server_far_terrain(), &self.remote) {
+-            (Some(server), ..) => server.call(move |game| game.lod_source_in(dim)).flatten(),
++            (Some(server), ..) => {
++                let Some(source) = server.poll_lod_source(dim, &mut self.lod_request) else {
++                    return;
++                };
++                Some(source)
++            }
+             (None, Some(offer), Some(remote)) => {
+                 let states = self.res.facts().states.len() as u32;
+                 let biomes = self.res.biomes().index.clone();
+@@ -245,6 +249,8 @@
+             }),
+             _ => Some(self.streaming.lod_source()),
+         };
++        self.lod_source_attempted = true;
++        let arm_first_load = std::mem::take(&mut self.lod_first_load);
+         if let Some(source) = source {
+             let mut lod = horizon_client::lod::Lod::new(source, self.worker_context());
+             if arm_first_load {
+--- a/crates/horizon-client/src/game/world/integrated.rs
++++ b/crates/horizon-client/src/game/world/integrated.rs
+@@ -33,7 +33,7 @@
+     sync::{
+         Arc, Mutex,
+         atomic::{AtomicBool, AtomicI32, AtomicU16, AtomicU32, Ordering},
+-        mpsc::{Receiver, RecvTimeoutError, Sender, channel, sync_channel},
++        mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel, sync_channel},
+     },
+     thread::JoinHandle,
+     time::{Duration, Instant},
+@@ -186,6 +186,52 @@
+ /// Work the window hands its server thread (`MinecraftServer.execute`).
+ type Task = Box<dyn FnOnce(&mut Game<'_>) + Send>;
+ 
++type FarSource = Arc<dyn horizon_client::streaming::LodSource>;
++
++/// A single lookup for this visit to a level. A busy server may answer
++/// after CALL_TIMEOUT. Keep the receiver until it answers or we leave.
++pub(super) struct LodRequest {
++    dim: Dim,
++    reply: Receiver<Option<FarSource>>,
++    retry_at: Instant,
++}
++
++impl LodRequest {
++    fn poll(
++        slot: &mut Option<Self>,
++        dim: Dim,
++        now: Instant,
++        ask: impl FnOnce(Sender<Option<FarSource>>),
++    ) -> Option<FarSource> {
++        if let Some(pending) = slot
++            && pending.dim == dim
++        {
++            match pending.reply.try_recv() {
++                Ok(Some(source)) => {
++                    *slot = None;
++                    return Some(source);
++                }
++                Err(TryRecvError::Empty) => return None,
++                // The level might not be installed yet. Limit retries only
++                // after a miss, never replace a request still in flight.
++                Ok(None) | Err(TryRecvError::Disconnected) => {
++                    if now < pending.retry_at {
++                        return None;
++                    }
++                }
++            }
++        }
++        let (tx, reply) = channel();
++        *slot = Some(Self {
++            dim,
++            reply,
++            retry_at: now + Duration::from_millis(250),
++        });
++        ask(tx);
++        None
++    }
++}
++
+ /// The window's handle on its server thread.
+ pub(super) struct Integrated {
+     flags: Arc<Flags>,
+@@ -198,6 +244,22 @@
+     pub rule_registry: Arc<horizon_client::gamerules::RuleRegistry>,
+ }
+ impl Integrated {
++    pub(super) fn poll_lod_source(
++        &self,
++        dim: Dim,
++        pending: &mut Option<LodRequest>,
++    ) -> Option<FarSource> {
++        if self.stopped() {
++            *pending = None;
++            return None;
++        }
++        LodRequest::poll(pending, dim, Instant::now(), |tx| {
++            self.post(move |game| {
++                let _ = tx.send(game.lod_source_in(dim));
++            });
++        })
++    }
++
+     /// Queue every change, even if the currently published tree still has the requested state:
+     /// an earlier update may be waiting for a busy server thread.
+     fn queue_pregen_option(&self, enabled: bool) {
+@@ -1768,6 +1830,48 @@
+     use super::*;
+     use mod_api::prelude::*;
+ 
++    #[test]
++    fn a_late_lod_source_is_used_without_queuing_another_lookup() {
++        struct Source;
++        impl horizon_client::streaming::LodSource for Source {
++            fn sampler(self: Arc<Self>) -> Box<dyn horizon_client::streaming::LodSampler> {
++                unreachable!()
++            }
++        }
++        let mut pending = None;
++        let now = Instant::now();
++        let later = now + CALL_TIMEOUT + Duration::from_secs(1);
++        let mut reply = None;
++        let dim = Dim::Overworld;
++        assert!(LodRequest::poll(&mut pending, dim, now, |tx| reply = Some(tx)).is_none());
++        assert!(
++            LodRequest::poll(&mut pending, dim, later, |_| panic!("duplicate lookup")).is_none()
++        );
++        let source: FarSource = Arc::new(Source);
++        reply.unwrap().send(Some(source.clone())).unwrap();
++        let received =
++            LodRequest::poll(&mut pending, dim, later, |_| panic!("lost reply")).unwrap();
++        assert!(Arc::ptr_eq(&received, &source));
++        assert!(pending.is_none());
++    }
++
++    #[test]
++    fn a_missing_lod_level_is_retried_and_old_replies_are_retired() {
++        let mut pending = None;
++        let now = Instant::now();
++        let dim = Dim::Overworld;
++        assert!(LodRequest::poll(&mut pending, dim, now, |tx| tx.send(None).unwrap()).is_none());
++        assert!(LodRequest::poll(&mut pending, dim, now, |_| panic!("immediate retry")).is_none());
++        let later = now + Duration::from_secs(1);
++        let mut old = None;
++        assert!(LodRequest::poll(&mut pending, dim, later, |tx| old = Some(tx)).is_none());
++        let mut end = None;
++        assert!(LodRequest::poll(&mut pending, Dim::End, later, |tx| end = Some(tx)).is_none());
++        assert!(old.unwrap().send(None).is_err());
++        drop(pending);
++        assert!(end.unwrap().send(None).is_err());
++    }
++
+     fn jail() -> mod_api::PermissionNode {
+         mod_api::PermissionNode::new("test.jail", mod_api::PermissionValueType::Boolean)
+     }

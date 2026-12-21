@@ -1,0 +1,218 @@
+[
+  {
+    "name": "range-00-64",
+    "from": [
+      560,
+      280,
+      860
+    ],
+    "pitch": 13,
+    "far": 64,
+    "timeout": 30,
+    "dimension": "minecraft:overworld",
+    "to": [
+      1328,
+      280,
+      860
+    ],
+    "seconds": 20
+  },
+  {
+    "name": "range-01-128",
+    "from": [
+      1328,
+      280,
+      860
+    ],
+    "pitch": 13,
+    "far": 128,
+    "timeout": 30,
+    "dimension": "minecraft:overworld",
+    "to": [
+      560,
+      280,
+      860
+    ],
+    "seconds": 20
+  },
+  {
+    "name": "range-02-256",
+    "from": [
+      560,
+      280,
+      860
+    ],
+    "pitch": 13,
+    "far": 256,
+    "timeout": 30,
+    "dimension": "minecraft:overworld",
+    "to": [
+      1328,
+      280,
+      860
+    ],
+    "seconds": 20
+  },
+  {
+    "name": "range-03-512",
+    "from": [
+      1328,
+      280,
+      860
+    ],
+    "pitch": 13,
+    "far": 512,
+    "timeout": 30,
+    "dimension": "minecraft:overworld",
+    "to": [
+      560,
+      280,
+      860
+    ],
+    "seconds": 20
+  },
+  {
+    "name": "range-04-1023",
+    "from": [
+      -4096,
+      320,
+      -2048
+    ],
+    "pitch": 13,
+    "far": 1023,
+    "timeout": 30,
+    "dimension": "minecraft:overworld",
+    "to": [
+      -3328,
+      360,
+      -2048
+    ],
+    "seconds": 20
+  },
+  {
+    "name": "range-05-1024",
+    "from": [
+      -3328,
+      360,
+      -2048
+    ],
+    "pitch": 13,
+    "far": 1024,
+    "timeout": 30,
+    "dimension": "minecraft:overworld",
+    "to": [
+      -4096,
+      320,
+      -2048
+    ],
+    "seconds": 20
+  },
+  {
+    "name": "range-06-1025",
+    "from": [
+      -4096,
+      320,
+      -2048
+    ],
+    "pitch": 13,
+    "far": 1025,
+    "timeout": 30,
+    "dimension": "minecraft:overworld",
+    "to": [
+      -3328,
+      360,
+      -2048
+    ],
+    "seconds": 20
+  },
+  {
+    "name": "range-07-4096",
+    "from": [
+      1328,
+      280,
+      860
+    ],
+    "pitch": 13,
+    "far": 4096,
+    "timeout": 30,
+    "dimension": "minecraft:overworld",
+    "to": [
+      560,
+      280,
+      860
+    ],
+    "seconds": 20
+  },
+  {
+    "name": "range-08-65536",
+    "from": [
+      560,
+      280,
+      860
+    ],
+    "pitch": 13,
+    "far": 65536,
+    "timeout": 30,
+    "dimension": "minecraft:overworld",
+    "to": [
+      1328,
+      280,
+      860
+    ],
+    "seconds": 20
+  },
+  {
+    "name": "range-09-4194304",
+    "from": [
+      1328,
+      280,
+      860
+    ],
+    "pitch": 13,
+    "far": 4194304,
+    "timeout": 30,
+    "dimension": "minecraft:overworld",
+    "to": [
+      560,
+      280,
+      860
+    ],
+    "seconds": 20
+  },
+  {
+    "name": "range-10-4194304",
+    "from": [
+      29997000,
+      366,
+      -29997000
+    ],
+    "pitch": 13,
+    "far": 4194304,
+    "timeout": 30,
+    "dimension": "minecraft:overworld",
+    "to": [
+      29997768,
+      370,
+      -29997768
+    ],
+    "seconds": 20
+  },
+  {
+    "name": "range-11-256",
+    "from": [
+      1328,
+      280,
+      860
+    ],
+    "pitch": 13,
+    "far": 256,
+    "timeout": 30,
+    "dimension": "minecraft:overworld",
+    "to": [
+      560,
+      280,
+      860
+    ],
+    "seconds": 20
+  }
+]

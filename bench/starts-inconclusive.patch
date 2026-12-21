@@ -1,0 +1,171 @@
+diff --git a/crates/horizon-client/src/vanillagen/lod.rs b/crates/horizon-client/src/vanillagen/lod.rs
+index 8d82a0cfe55b..2a3387bec8b2 100644
+--- a/crates/horizon-client/src/vanillagen/lod.rs
++++ b/crates/horizon-client/src/vanillagen/lod.rs
+@@ -263,10 +263,13 @@ fn decorated_batch(
+     stop: &AtomicBool,
+     mut emit: impl FnMut(&ProtoChunk),
+ ) -> Result<FxHashMap<(i32, i32), ProtoChunk>, GeneratorError> {
+-    // Each region starts afresh; flags from a previous speculative structure
+-    // placement must not suppress blocks in this region.
+-    worker.forget_structure_starts();
+     let halo = halo.filter(|_| shaper.is_none() && size == BATCH);
++    let center = (origin.0 + size / 2, origin.1 + size / 2);
++    if halo.is_some() {
++        worker.begin_lod_batch(ChunkPos::new(center.0, center.1));
++    } else {
++        worker.forget_structure_starts();
++    }
+     let mut chunks = FxHashMap::default();
+     for dx in -2..size + 2 {
+         for dz in -2..size + 2 {
+@@ -287,7 +290,6 @@ fn decorated_batch(
+     let mut remaining: FxHashMap<_, u8> = (0..size)
+         .flat_map(|x| (0..size).map(move |z| ((origin.0 + x, origin.1 + z), 9)))
+         .collect();
+-    let center = (origin.0 + size / 2, origin.1 + size / 2);
+     for (x, z) in vanilla_order(center, size / 2)
+         .into_iter()
+         .filter(|&(x, z)| {
+diff --git a/crates/horizon-world/src/worldgen/generator.rs b/crates/horizon-world/src/worldgen/generator.rs
+index b4028e88dcc4..20d74be2fbda 100644
+--- a/crates/horizon-world/src/worldgen/generator.rs
++++ b/crates/horizon-world/src/worldgen/generator.rs
+@@ -2497,6 +2497,7 @@ trait SeededPipeline: Send + Sync {
+         pieces: &[serde_json::Value],
+     ) -> Result<(), String>;
+     fn forget_structure_starts(&self);
++    fn begin_preview(&self, center: ChunkPos);
+     fn ring_positions(
+         &self,
+         worker: &mut WorkerState,
+@@ -2782,6 +2783,15 @@ where
+             structures.forget_starts();
+         }
+     }
++    fn begin_preview(&self, center: ChunkPos) {
++        if let Some(structures) = &self.structures {
++            if self.old_world.get().is_some() {
++                structures.forget_starts();
++            } else {
++                structures.begin_preview(center);
++            }
++        }
++    }
+     #[cfg(test)]
+     fn may_start_answers(&self, worker: &mut WorkerState, chunk: ChunkPos) -> Vec<(String, bool)> {
+         match &self.structures {
+@@ -4180,6 +4190,12 @@ impl GeneratorWorker {
+     pub fn forget_structure_starts(&mut self) {
+         self.pipeline.forget_structure_starts();
+     }
++    /// Start a new speculative decoration batch. Only use on a private
++    /// generator without other workers or gameplay chunks. Retain nearby
++    /// negative lookups and immutable layouts, never placement flags.
++    pub fn begin_lod_batch(&mut self, center: ChunkPos) {
++        self.pipeline.begin_preview(center);
++    }
+     #[cfg(test)]
+     fn may_start_answers(&mut self, chunk: ChunkPos) -> Vec<(String, bool)> {
+         self.pipeline.may_start_answers(&mut self.state, chunk)
+diff --git a/crates/horizon-world/src/worldgen/generator_structures.rs b/crates/horizon-world/src/worldgen/generator_structures.rs
+index b2a606025c12..d926e0af5432 100644
+--- a/crates/horizon-world/src/worldgen/generator_structures.rs
++++ b/crates/horizon-world/src/worldgen/generator_structures.rs
+@@ -347,6 +347,27 @@ impl StartCache {
+         shard.take(key);
+         shard.put(key, starts);
+     }
++    /// Only for a private preview pipeline, between batches. Pool pieces
++    /// have immutable layouts. Legacy pieces can move or hold one-time
++    /// placement state, so discard their whole start list.
++    fn retain_preview(&self, center: ChunkPos) {
++        // Four chunks to the edge of a batch, two for terrain and
++        // eight for structure references. Never retain the whole route.
++        const REACH: u32 = 4 + 2 + 8;
++        let keep = |&(x, z): &(i32, i32), starts: &mut Starts| {
++            x.abs_diff(center.x) <= REACH
++                && z.abs_diff(center.z) <= REACH
++                && starts
++                    .iter()
++                    .all(|s| s.pieces.iter().all(|p| matches!(p, Piece::Pool(_))))
++        };
++        for shard in &self.shards {
++            let mut shard = shard.write().unwrap();
++            shard.new.retain(keep);
++            shard.old.retain(keep);
++            shard.new_held = shard.new.values().filter(|s| !s.is_empty()).count();
++        }
++    }
+     fn clear(&self) {
+         for shard in &self.shards {
+             *shard.write().unwrap() = StartShard::default();
+@@ -605,6 +626,17 @@ impl StructureState {
+         // Do not wait for work locks or retain initialized entries here.
+         self.starts.clear();
+     }
++    pub(super) fn begin_preview(&self, center: ChunkPos) {
++        if self.saved.get().is_some()
++            || self.piece_filter.get().is_some()
++            || self.registry.spread_seed.get().is_some()
++            || super::structure_terrain::any_registered()
++        {
++            self.forget_starts();
++        } else {
++            self.starts.retain_preview(center);
++        }
++    }
+     /// The (cached) structure starts owned by a chunk.
+     pub(super) fn starts_at(
+         &self,
+@@ -2268,6 +2300,24 @@ mod tests {
+             format!("{:?}", Piece::Legacy(Box::new(wreck)))
+         );
+ 
++        // The shipwreck can settle to a new height on placement. A second
++        // speculative batch must never receive the same placement state.
++        let cache = StartCache::new();
++        let pos = ChunkPos::new(1, 2);
++        let start = StructureStart::new(
++            0,
++            &def(
++                "minecraft:shipwreck",
++                StructureKind::Shipwreck { beached: true },
++            ),
++            pos,
++            vec![loaded],
++        );
++        cache.replace((1, 2), Arc::new(vec![Arc::new(start)]));
++        cache.retain_preview(pos);
++        assert_eq!(cache.census(), (0, 0));
++        assert_eq!(cache.shard((1, 2)).read().unwrap().new_held, 0);
++
+         let config = OceanRuinConfig {
+             warm: true,
+             large_probability: 0.0,
+@@ -2442,6 +2492,25 @@ mod tests {
+         assert!(cache.get(*keys.last().unwrap()).is_some());
+     }
+ 
++    #[test]
++    fn lod_batches_only_keep_nearby_negative_lookups_across_both_generations() {
++        let cache = StartCache::new();
++        let empty: Starts = Arc::new(Vec::new());
++        let nearby = (-5, -17);
++        cache.replace(nearby, empty.clone());
++        {
++            let mut shard = cache.shard(nearby).write().unwrap();
++            shard.old = std::mem::take(&mut shard.new);
++        }
++        cache.replace((6, -4), empty.clone());
++        cache.replace((i32::MIN, -4), empty.clone());
++        cache.retain_preview(ChunkPos::new(-8, -4));
++        assert_eq!(cache.census(), (2, 0));
++        assert!(Arc::ptr_eq(&cache.get(nearby).unwrap(), &empty));
++        cache.retain_preview(ChunkPos::new(i32::MAX, i32::MIN));
++        assert_eq!(cache.census(), (0, 0));
++    }
++
+     #[test]
+     fn start_cache_counts_both_generations_and_replaces_old_starts() {
+         let cache = StartCache::new();

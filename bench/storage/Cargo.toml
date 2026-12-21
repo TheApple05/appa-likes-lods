@@ -1,0 +1,8 @@
+[package]
+name = "lod-layout-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+horizon-chunk-store = { path = 'C:/Users/Main/.codex/worktrees/appa-lods/horizon/crates/horizon-chunk-store' }

@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>Horizon · LOD comparison</title>
+<style>
+:root{color-scheme:dark;--paper:#0e1216;--fg:#eef2f5;--muted:#aab6bd;--border:#303b43;--panel:#192129;--a:#80e0bb;--b:#ffbd7b;--mid:#8ebbee;--red:#ff9883;--chart:#26333d}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--paper:#f7f9fa;--fg:#12242c;--muted:#4b5d69;--border:#cfdbdf;--panel:#fff;--a:#056345;--b:#994908;--mid:#21548a;--red:#a83524;--chart:#dae2e7}}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--fg);font:15px/1.5 'Segoe UI',system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1420px,94%);margin:auto;padding:22px 0 50px}
+header,nav,.controls,.line,.stats,.top,.chips{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.line,.top{justify-content:space-between}header{border-bottom:1px solid var(--border);padding-bottom:15px;margin-bottom:19px}
+h1,h2,p{margin:0}h1{font-size:20px;display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:-.4px}h2{font-size:18px;font-weight:550}
+button,select,input{font:inherit;color:inherit;accent-color:var(--mid)}
+button,select{background:var(--panel);border:1px solid var(--border);font-size:14px;min-height:39px;border-radius:7px;padding:7px 12px;max-width:100%}
+button{cursor:pointer}button:hover{border-color:var(--mid)}button[aria-pressed=true]{border-color:var(--mid);color:var(--mid);background:color-mix(in srgb,var(--mid) 10%,var(--paper))}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--mid);outline-offset:3px}
+nav{gap:6px}nav button{background:transparent;border-color:transparent}
+a{color:var(--mid);text-underline-offset:3px}
+small,.note,.hint{color:var(--muted);font-size:13px}.note{margin:9px 0;line-height:1.55;max-width:100ch}.hint{margin:0 0 10px}
+label{font-size:13px;color:var(--muted);display:grid;gap:4px;min-width:0}label select{color:var(--fg);width:100%}
+.controls{align-items:end;margin-bottom:14px}.controls>label{flex:1 1 190px}.controls>label:first-child{flex:1.4 1 246px}
+.controls>.selectA,.A{color:var(--a)}.controls>.selectB,.B{color:var(--b)}
+.stage{position:relative;width:100%;overflow:hidden;background:var(--panel);aspect-ratio:16/9;isolation:isolate;--split:50%;user-select:none}
+.stage .plane{position:absolute;inset:0;overflow:hidden}
+.stage img{display:block;width:100%;height:auto;pointer-events:none;transform:translate(var(--x,0),var(--y,0)) scale(var(--scale,1));transform-origin:0 0}
+#aSide{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+#bar{position:absolute;inset:0 auto 0 var(--split);width:2px;background:#fff;box-shadow:0 0 4px #0009;pointer-events:none}
+#bar:after{content:'‹  ›';position:absolute;display:flex;align-items:center;justify-content:center;background:#152027e8;color:white;border:1px solid #fffb;font-size:20px;font-weight:600;letter-spacing:2px;width:40px;height:34px;border-radius:22px;top:50%;left:1px;transform:translate(-50%,-50%)}
+#split{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:ew-resize;margin:0;touch-action:pan-y}
+.stage:focus-within{outline:2px solid var(--mid);outline-offset:3px}
+.chip{position:absolute;top:12px;background:#0d141cec;color:white;padding:6px 11px;border-radius:5px;font-size:13px;max-width:45%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;pointer-events:none}
+#leftName{left:12px;border-left:4px solid #80e0bb}#rightName{right:12px;border-right:4px solid #ffbd7b}
+#problem{color:var(--red);margin:8px 0}.under{margin:12px 0 22px}.stats{gap:20px}.stats small{display:block}
+.metrics{overflow:auto;margin:10px 0 16px}table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:14px}th,td{padding:10px 14px;border-bottom:1px solid var(--border);text-align:right}
+th{font-weight:500;color:var(--muted);font-size:13px}td:first-child,th:first-child{text-align:left;padding-left:2px}
+tr:last-child td{border-bottom:0}td small{display:block}td a{color:inherit}.bad{color:var(--red)}
+.chips{gap:6px;margin:12px 0}.chips button{min-width:50px;padding:6px 10px}
+.screenGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(410px,100%),1fr));gap:20px 16px;margin-top:18px}
+figure{margin:0;min-width:0}.shot{width:100%;display:block;aspect-ratio:16/9;background:var(--panel);object-fit:contain}
+figcaption{margin:7px 0 0}
+figcaption>span{display:block;color:var(--muted);font-size:13px}.meter{height:5px;background:var(--chart);margin:8px 0;overflow:hidden;border-radius:2px}.meter span{height:100%;display:block;background:var(--mid)}.meter span span{background:var(--a)}
+footer{margin-top:34px;border-top:1px solid var(--border);padding-top:16px;font-size:13px;color:var(--muted)}.legend{display:inline-block;width:9px;height:9px;background:var(--mid);margin-right:5px;border-radius:1px}
+.chart svg{display:block;max-width:100%;width:100%;height:auto;overflow:visible}.chart{margin:10px 0 0}
+[hidden]{display:none!important}#flight .controls label{flex:none;width:min(340px,100%)}
+.review{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;padding:14px 0;border-top:1px solid var(--border)}
+.review label{flex:1 1 130px}.review strong{align-self:center}.review button:disabled{opacity:.5;cursor:default}
+#reviewResult{gap:8px;align-items:center;display:flex;flex-wrap:wrap}
+@media(max-width:650px){main{width:94%;padding:14px 0 30px}.controls{gap:8px}.controls>label{flex-basis:44%}.controls>label:first-child{flex-basis:100%}nav{gap:3px}nav button{font-size:13px;padding:6px 8px}header{gap:8px}button,select{min-height:44px}select{font-size:15px}.chip{top:6px;font-size:11px;padding:4px 7px}#leftName{left:5px}#rightName{right:5px}table{font-size:13px}.stats{gap:11px}.chips{gap:4px}.chips button{min-width:44px;padding:5px}.top>label{width:100%}h1{font-size:19px}.note{font-size:13px}}
+@media(max-width:525px){.controls>.selectA,.controls>.selectB{flex-basis:100%}#visual .controls{display:grid;grid-template-columns:1fr 1fr}#visual .controls label{grid-column:1 / -1}}
+</style>
+</head>
+<body>
+<main>
+<header><h1><svg aria-hidden="true" width="34" height="28" viewBox="0 0 34 28" fill="none" stroke="var(--a)" stroke-width="2.4" stroke-linejoin="round"><path d="M2 22h30M2 17h5v-5h5V6h5v5h5v6h4v-4h6"/></svg>Horizon <span style="color:var(--muted);font-weight:400">/ LOD comparison</span></h1>
+<nav aria-label="Evidence"><button aria-pressed="true" data-mode="visual">Detail</button><button aria-pressed="false" data-mode="timeline">Loading</button><button aria-pressed="false" data-mode="flight">Long flights</button></nav>
+</header>
+<section id="visual">
+<div class="controls">
+<label>Camera<select id="scene"></select></label>
+<label class="selectA">Left<select id="choiceA"></select></label>
+<label class="selectB">Right<select id="choiceB"></select></label>
+<button id="flip">Swap</button><button id="hide" aria-pressed="false">Hide names</button>
+<button id="review">Blind review</button>
+</div>
+<div class="line" id="reviewHead" hidden><strong id="reviewIndex" aria-live="polite"></strong><small>Judge the far terrain. Use the divider to compare the same spot.</small><button id="endReview">Exit review</button></div>
+<div class="stage" id="stage">
+<div class="plane"><img alt="Right render" id="picB"></div>
+<div id="aSide" class="plane"><img alt="Left render" id="picA"></div>
+<div id="leftName" class="chip"></div><div id="rightName" class="chip"></div>
+<div id="bar"></div>
+<input type="range" min="0" max="100" step="0.1" id="split" value="50" aria-label="Wipe left and right renders">
+</div>
+<div class="line under"><div><div id="caption"></div><small>Drag the divider or use the arrow keys. Double-click a detail for a closer look.</small></div>
+<div class="chips"><button id="fit" aria-pressed="true">Fit</button><button id="native" aria-pressed="false">1:1</button><button id="larger" aria-pressed="false">2×</button></div></div>
+<form id="ballot" class="review" hidden><button id="vote" type="submit">Next pair</button></form>
+<div id="reviewResult" hidden><span id="reviewCount" role="status"></span><button id="saveReview">Save ratings</button><small>Ratings stay on this device. Save them before refreshing.</small></div>
+<div id="measure"><div class="top"><h2 id="detailTitle">Terrain 15–30 chunks away</h2><small id="pixelCount"></small></div>
+<div class="metrics"><table><thead><tr id="metricHead"></tr></thead><tbody id="summary"></tbody></table></div>
+<p class="note" id="detailNote">The reference is the same camera with 32 chunks of full terrain. Similarity measures local luminance structure. Fog, lighting and texture all affect this score. Open either image to inspect the original. A dash means the corresponding measurement is unavailable.</p>
+<p class="note" id="outerNote" hidden>Depth is checked along independent rays through saved Java blocks. The farthest verified hit is about 154 chunks away. Only clear views of solid surfaces count here. Water, leaves, uncertain shapes and unknown land are separate. Depth error is the difference in horizontal distance. Voxy and DH include native far depth.</p>
+</div>
+</section>
+<section id="timeline" hidden>
+<div class="top"><h2>First view at the summit</h2><small>256 far chunks · 12 near · full-size captures</small></div>
+<div class="chips" id="times" aria-label="Target capture time from control"></div>
+<div class="line"><div class="hint"><span class="legend"></span>Terrain drawn &nbsp; <span class="legend" style="background:var(--a)"></span>Within two blocks of the reference</div>
+<label>Run set<select id="trialset"></select></label></div>
+<div class="screenGrid" id="photos"></div>
+<div class="top" style="margin-top:30px"><h2>Loading and movement</h2><small>Nearest-rank frame times during six seconds of flight</small></div>
+<div class="metrics"><table><thead><tr><th>Run</th><th>Open to control</th><th>Frames</th><th>Median</th><th>p99</th><th>Worst</th><th>Over 33 ms</th></tr></thead><tbody id="speed"></tbody></table></div>
+<p class="note">Horizon records the request and completion times for each capture. Java records the request time. Cold trials begin from copies of the same ungenerated world. Restart trials preserve each renderer’s world and cache and restore the original pose. Processor access was uncapped for both engines in the matched trials. The initial diagnostics had different processor limits. Other builds shared this machine throughout. The failed Voxygen trial is retained for diagnosis and excluded from comparisons.</p>
+<p class="note">The bars measure the 709,436 reference terrain pixels 15–30 chunks away. The farther horizon extends beyond this mask. Zero depth is empty. Measurements require a matching camera. The initial Voxy frames are preserved for inspection and omitted from scoring because the field of view was still changing.</p>
+</section>
+<section id="flight" hidden>
+<div class="top"><h2>Continuous flight</h2><label>Route<select id="routes"></select></label></div>
+<p class="note" id="flightNote"></p><div class="stats" id="overview"></div>
+<div class="chart" id="routeChart"></div>
+<div class="metrics"><table><thead><tr><th>Stop</th><th>Far chunks</th><th>Samples</th><th>Detail cells</th><th>p99</th><th>Worst</th><th>Over 100 ms</th><th>Peak RAM</th></tr></thead><tbody id="stages"></tbody></table></div>
+<p class="note">The configured radius and the internal counters are separate from pixel coverage. RAM is peak resident process memory observed during each stop. All flights ran offscreen on a shared Windows machine.</p>
+</section>
+<p id="problem" role="alert"></p>
+<footer class="line"><span>Minecraft Java Edition 26.3 · i9-11900K · RTX 3090 · 2,560 × 1,440 · 70° vertical field of view</span><a href="Implementation.md">Methods and limitations</a></footer>
+</main>
+<script>
+"use strict";
+const data=/*BENCH_DATA*/;
+const $=id=>document.getElementById(id);
+const pct=v=>v==null?'—':(v*100).toFixed(2)+'%';
+const num=(v,n=2)=>v==null?'—':Number(v).toFixed(n);
+const ms=v=>v==null?'—':num(v)+' ms';
+const integer=x=>x==null?'—':x.toLocaleString('en-US');
+function make(tag,text,klass){
+  const el=document.createElement(tag);
+  if(text!==undefined) el.textContent=text;
+  if(klass) el.className=klass;
+  return el;
+}
+function opt(parent,text,value){
+  const o=make('option',text);o.value=value;parent.append(o);
+}
+function openShot(text,uri){
+  const a=make('a',text);a.target='_blank';a.rel='noopener';a.href=uri;return a;
+}
+function addRow(id,cells){
+  const tr=make('tr');
+  for(const thing of cells){
+    const td=make('td');
+    td.append(thing instanceof Node?thing:String(thing));tr.append(td);
+  }
+  $(id).append(tr);return tr;
+}
+function failed(){
+  $('problem').textContent='This original capture is missing. Open the comparison on the benchmark PC with the evidence drive connected.';
+}
+let mode='visual',view=data.views[0],blind=false,zoom=0,mx=.5,my=.5;
+const nav=Array.from(document.querySelectorAll('nav button'));
+nav.forEach(b=>b.addEventListener('click',()=>{
+  mode=b.dataset.mode;$('problem').textContent='';
+  for(const link of nav){
+    link.setAttribute('aria-pressed',link===b);
+    $(link.dataset.mode).hidden=link!==b;
+  }
+  if(mode==='flight') drawRoute();
+  else if(mode==='timeline') loadTrial();
+  else draw();
+}));
+for(const [i,v] of data.views.entries())opt($('scene'),v.lane+' / '+v.scene,i);
+function selectView(event,preset){
+  const previous=['choiceA','choiceB'].map(id=>$(id).selectedOptions[0]?.dataset.render);
+  view=data.views[Number($('scene').value)];
+  for(const [i,id] of ['choiceA','choiceB'].entries()){
+    const el=$(id);el.replaceChildren();
+    for(const [n,row] of view.rows.entries()){
+      opt(el,row.name+(row.timeout?' · timeout':''),n);
+      el.lastChild.dataset.render=row.name;
+    }
+    const preferred=view.rows.findIndex(r=>r.name===previous[i]);
+    const current=view.rows.findIndex(r=>r.name.includes('corner shading'));
+    const newest=view.rows.findIndex(r=>r.name.includes('current'));
+    el.selectedIndex=preset?preset[i]:preferred>=0?preferred:i===1?view.rows.findIndex(r=>r.name.includes('Voxy')):
+      newest>=0?newest:current>=0?current:view.rows.findIndex(r=>r.name.includes('layered snow'));
+  }
+  zoom=0;mx=my=.5;draw();
+}
+function magnify(){
+  const ratio=2560/Math.max(1,$('stage').clientWidth*window.devicePixelRatio);
+  const scale=zoom===0?1:Math.max(1,ratio*zoom);
+  const st=$('stage').style;
+  st.setProperty('--x',100*(1-scale)*mx+'%');
+  st.setProperty('--y',100*(1-scale)*my+'%');
+  st.setProperty('--scale',scale);
+  ['fit','native','larger'].forEach((id,i)=>$(id).setAttribute('aria-pressed',i===zoom));
+}
+function draw(){
+  $('problem').textContent='';
+  $('summary').replaceChildren();
+  const distant=view.far===256;
+  $('detailTitle').textContent=distant?'Solid terrain 32–160 chunks away':'Terrain 15–30 chunks away';
+  $('detailNote').hidden=distant;
+  $('outerNote').hidden=!distant;
+  const headings=distant?['Render','Within ¼ block ↑','Within 2 blocks ↑','Within 8 blocks ↑','p95 error ↓','Missing depth ↓']:
+      ['Render','Similarity ↑','RGB error ↓','Edge recall ↑','Within 1 block ↑','Missing depth ↓'];
+  $('metricHead').replaceChildren(...headings.map(t=>make('th',t)));
+  let pixels=null;
+  for(const side of ['A','B']){
+    const sel=$('choice'+side);
+    const row=view.rows[sel.selectedIndex];
+    const pic=$('pic'+side);
+    pic.onerror=failed;
+    if(pic.src!==row.image) pic.src=row.image;
+    const title=side==='A'?'leftName':'rightName';
+    sel.parentElement.hidden=blind;
+    $(title).textContent=blind?side:row.name+(row.timeout?' · timeout':'');
+    const desc=make('span'),m=row.metrics;
+    const ref=row.run.includes('ref32');
+    if(m.pixels || m.n) pixels=m.pixels || m.n;
+    desc.append(openShot(row.name,row.image));
+    desc.append(make('small',(row.hash?row.hash+' · ':'')+(row.timeout?'Timed out':ref?'Reference':'Captured')));
+    if(!blind)addRow('summary',distant?
+        [desc,pct(m.within_025),pct(m.within_2),pct(m.within_8),num(m.p95,3)+' blocks',pct(m.missing)]:
+        [desc,ref?'Reference':num(m.ssim,4),num(m.mae),pct(m.edge_recall),
+         pct(m.within_one_block),pct(m.depth_missing)]);
+  }
+  $('measure').hidden=blind;
+  $('hide').setAttribute('aria-pressed',blind);
+  $('hide').textContent=blind?'Reveal names':'Hide names';
+  $('caption').textContent=view.pose.join(' / ')+'   ·   '+view.far+' chunks';
+  $('pixelCount').textContent=pixels?integer(pixels)+(distant?' sampled rays':' masked pixels'):'';
+  magnify();
+}
+function swap(){
+  const a=$('choiceA'),b=$('choiceB'),n=a.selectedIndex;
+  a.selectedIndex=b.selectedIndex;b.selectedIndex=n;
+}
+$('flip').onclick=()=>{swap();draw()};
+$('hide').onclick=()=>{
+  blind=!blind;
+  if(blind && crypto.getRandomValues(new Uint8Array(1))[0]%2===0)swap();
+  draw();
+};
+$('scene').onchange=selectView;
+$('choiceA').onchange=$('choiceB').onchange=draw;
+$('split').oninput=e=>$('stage').style.setProperty('--split',e.target.value+'%');
+['fit','native','larger'].forEach((id,i)=>$(id).onclick=()=>{zoom=i;mx=my=.5;magnify()});
+function locate(e){
+  const rect=$('stage').getBoundingClientRect();
+  mx=Math.min(1,Math.max(0,(e.clientX-rect.left)/rect.width));
+  my=Math.min(1,Math.max(0,(e.clientY-rect.top)/rect.height));
+}
+$('stage').ondblclick=e=>{locate(e);zoom=zoom===0?1:0;magnify()};
+$('stage').onpointermove=e=>{if(zoom && !e.buttons){locate(e);magnify()}};
+$('stage').onpointerdown=e=>{if(zoom && e.pointerType==='touch'){locate(e);magnify()}};
+// Local, randomized, paired stills. Hide the names and scores until
+// the run ends. Reuse only holdout cameras with two completed frames.
+const ratings=[], questions=['Shape','Materials','Lighting','Seams','Overall'];
+let pairs=[],entry=0;
+for(const q of questions){
+  const field=make('label',q),sel=make('select');
+  sel.name=q;sel.required=true;
+  for(const [title,k] of [['Select…',''],['A','a'],['B','b'],['Tie','tie'],['Unclear','unknown']])opt(sel,title,k);
+  field.append(sel);$('ballot').insertBefore(field,$('vote'));
+}
+function randomSlot(n){
+  const a=new Uint32Array(1),limit=Math.floor(4294967296/n)*n;
+  do {crypto.getRandomValues(a)} while(a[0]>=limit);
+  return a[0]%n;
+}
+function showPair(){
+  const [i,a,b]=pairs[entry];
+  $('reviewIndex').textContent='Pair '+(entry+1)+' of '+pairs.length;
+  $('scene').selectedIndex=i;selectView(null,[a,b]);
+  $('split').value=50;$('stage').style.setProperty('--split','50%');
+  $('ballot').reset();
+  $('vote').textContent=entry+1===pairs.length?'Finish':'Next pair';
+  $('reviewHead').scrollIntoView({block:'start',behavior:'instant'});
+}
+function reviewMode(on){
+  blind=on;
+  $('visual').querySelector('.controls').hidden=on;
+  $('reviewHead').hidden=$('ballot').hidden=!on;
+  $('reviewResult').hidden=on || !ratings.length;
+  $('reviewCount').textContent=ratings.length+' pairs scored';
+  for(const b of nav)b.disabled=on;
+  if(!on)draw();
+}
+$('review').onclick=()=>{
+  pairs=[];entry=0;
+  for(const [i,v] of data.views.entries()){
+    if(v.lane!=='Held out')continue;
+    const a=['current','corner shading','layered snow'].map(key=>
+      v.rows.findIndex(row=>row.name.startsWith('Horizon')&&row.name.includes(key)&&!row.timeout)).find(i=>i>=0)??-1;
+    if(a<0)continue;
+    v.rows.forEach((row,b)=>{
+      if(!row.timeout && /^(Voxy|DH)/.test(row.name))pairs.push(randomSlot(2)?[i,a,b]:[i,b,a]);
+    });
+  }
+  if(!pairs.length){$('problem').textContent='No completed pairs are available.';return}
+  for(let i=pairs.length-1;i>0;i--){
+    const j=randomSlot(i+1);[pairs[i],pairs[j]]=[pairs[j],pairs[i]];
+  }
+  reviewMode(true);showPair();
+};
+$('endReview').onclick=()=>reviewMode(false);
+$('ballot').onsubmit=e=>{
+  e.preventDefault();
+  if($('problem').textContent||['picA','picB'].some(id=>!$(id).complete||!$(id).naturalWidth))return;
+  const [i,a,b]=pairs[entry];
+  const score=Object.fromEntries(new FormData(e.currentTarget));
+  ratings.push({camera:view.scene,position:view.pose,left:view.rows[a].run,right:view.rows[b].run,
+    imageA:view.rows[a].image.split('/').pop(),imageB:view.rows[b].image.split('/').pop(),score});
+  if(++entry<pairs.length)showPair();else reviewMode(false);
+};
+$('saveReview').onclick=()=>{
+  const url=URL.createObjectURL(new Blob([JSON.stringify(ratings,null,2)],{type:'application/json'}));
+  const link=make('a');link.download='horizon-blind-ratings.json';link.href=url;link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+};
+window.addEventListener('resize',()=>{if(mode==='visual')magnify();if(mode==='flight')drawRoute()});
+selectView();
+
+let time=2;
+const when=[...new Set(data.trials.flatMap(t=>t.points.map(p=>p.target)))].sort((a,b)=>a-b);
+function trialSet(t) {
+  const tag=t.notes.split(' · ')[0];
+  return ({'Matched processors':'Matched processors',Restart:'Restarts',Repeats:'Repeat trials',Failure:'Generation failures'})[tag]??'Initial diagnostics';
+}
+const sets=[...new Set(data.trials.map(trialSet))];
+sets.forEach(s=>opt($('trialset'),s,s));
+function selected(){
+  return data.trials.filter(t=>trialSet(t)===$('trialset').value);
+}
+for(const value of when){
+  const b=make('button',value+' s');
+  b.dataset.t=value;b.onclick=()=>{time=value;loadTrial()};$('times').append(b);
+}
+$('trialset').onchange=loadTrial;
+function loadTrial(){
+  $('photos').replaceChildren();$('speed').replaceChildren();
+  const runs=selected();
+  if(!runs.some(t=>t.points.some(p=>p.target===time))) time=runs[0].points[0].target;
+  for(const el of $('times').children){
+    el.hidden=!runs.some(t=>t.points.some(p=>p.target===Number(el.dataset.t)));
+    el.setAttribute('aria-pressed',Number(el.dataset.t)===time);
+  }
+  for(const t of runs){
+    const p=t.points.find(x=>x.target===time);
+    const fig=make('figure');
+    const label=make('div',undefined,'line');
+    label.append(make('strong',t.name),make('small',t.notes));
+    fig.append(label);
+    if(p){
+      const pic=make('img',undefined,'shot');pic.src=p.image;pic.alt=t.name+' at '+num(p.sec)+' seconds';pic.onerror=failed;
+      const link=openShot('',p.image);link.append(pic);fig.append(link);
+      const cap=make('figcaption'), m=p.metrics;
+      const s=num(p.sec)+(p.end?'–'+num(p.end):'')+' s from control';
+      if(m.depth_missing!=null){
+        const filled=1-m.depth_missing,fit=m.within_two_blocks;
+        const meter=make('div',undefined,'meter'),v=make('span'),f=make('span');
+        v.style.width=filled*100+'%';f.style.width=(filled?fit/filled*100:0)+'%';
+        v.append(f);meter.append(v);cap.append(meter);
+        const line=make('div',undefined,'line');
+        line.append(make('span',pct(filled)+' drawn'),make('strong',pct(fit)+' within two blocks','A'));
+        cap.append(line);
+      }else cap.append('Frame shown without a matched depth score');
+      cap.append(make('span',s+' · '+num(p.sec+t.open)+' s from open'));
+      fig.append(cap);
+      $('photos').append(fig);
+    }
+    const f=t.frames;
+    const name=make('span',t.name);name.append(make('small',t.notes));
+    addRow('speed',[name,num(t.open,3)+' s',integer(f.n),ms(f.p50),ms(f.p99),ms(f.worst),integer(f.over33)]);
+  }
+}
+
+data.routes.forEach((r,i)=>opt($('routes'),r.name.replaceAll('-',' '),i));
+$('routes').onchange=drawRoute;
+function drawRoute(){
+  const r=data.routes[Number($('routes').value)];
+  if(!r)return;
+  $('flightNote').textContent=integer(r.frames)+' frames over '+num(r.route_seconds/60,1)+' minutes · '+r.flights+' flights · build '+r.binary.slice(0,12);
+  $('overview').replaceChildren();$('stages').replaceChildren();
+  for(const [label,value] of [['Median',ms(r.p50)],['p95',ms(r.p95)],['p99',ms(r.p99)],['Worst',ms(r.maximum)],['Above 33 ms',r.over33],['Above 100 ms',r.over100]]){
+    const stat=make('div');stat.append(make('small',label),make('strong',String(value)));$('overview').append(stat);
+  }
+  const host=$('routeChart');host.replaceChildren();
+  const width=Math.max(260,host.clientWidth),height=198,x0=42,bar=(width-x0-12)/r.stages.length;
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 '+width+' '+height);svg.setAttribute('role','img');
+  svg.setAttribute('aria-label','p99 flight frame times in milliseconds by stop, listed below');
+  function shape(tag,attributes,content){
+    const e=document.createElementNS(svg.namespaceURI,tag);
+    for(const [k,v] of Object.entries(attributes)) e.setAttribute(k,v);
+    if(content)e.textContent=content;
+    svg.append(e);return e;
+  }
+  const top=Math.ceil(Math.max(1,...r.stages.map(st=>st.p99))/4)*4;
+  const y=v=>163-v*130/top;
+  const txt={fill:'var(--muted)','font-size':12};
+  shape('text',{...txt,x:0,y:14},'p99 frame time (ms)');
+  for(let i=0;i<=4;i++){
+    const v=top*i/4;
+    shape('text',{...txt,x:x0-9,y:y(v)+4,'text-anchor':'end'},integer(v));
+    shape('line',{x1:x0,x2:width-6,y1:y(v),y2:y(v),stroke:'var(--chart)'});
+  }
+  for(const [n,s] of r.stages.entries()){
+    const x=x0+bar*n;
+    const rect=shape('rect',{x:x+bar*.1,y:y(s.p99),height:163-y(s.p99),width:bar*.8,fill:'var(--mid)'});
+    const tt=document.createElementNS(svg.namespaceURI,'title');tt.textContent=s.name+' · '+ms(s.p99);rect.append(tt);
+    if(n%Math.ceil(36/bar)===0)shape('text',{...txt,x:x+bar/2,y:183,'text-anchor':'middle'},String(n+1));
+    const stop=make('span',(n+1)+' · '+s.name);stop.append(make('small',String(s.dimension).replace('minecraft:','')));
+    addRow('stages',[stop,integer(s.far),s.plan?pct(s.samples/s.plan):'—',s.wanted?pct(s.detail/s.wanted):'—',ms(s.p99),ms(s.maximum),integer(s.over100),s.mb?integer(Math.round(s.mb))+' MiB':'—']);
+  }
+  host.append(svg);
+}
+</script>
+</body>
+</html>

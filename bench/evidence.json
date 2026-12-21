@@ -1,0 +1,76 @@
+{
+  "visual": [
+    {
+      "name":"Horizon · current streaming",
+      "summit":"stream32",
+      "holdout":"hold-stream"
+    }
+  ],
+  "timelines": [
+    [
+      "Horizon · streaming",
+      "stream-at-256-a",
+      "Matched processors · 15 workers"
+    ],
+    [
+      "Horizon · streaming",
+      "stream-warm-256",
+      "Restart · retained world and cache"
+    ],
+    [
+      "Horizon · upstream",
+      "base-at-256-a",
+      "Matched processors · color only"
+    ],
+    [
+      "Horizon · snow",
+      "snow-at-256-a",
+      "Matched processors · 15 workers"
+    ],
+    [
+      "Horizon · corner shading",
+      "corner-at-256-a",
+      "Matched processors · 15 workers"
+    ],
+    [
+      "Voxy + Voxygen",
+      "vox-full-256-a",
+      "Matched processors · full JVM"
+    ],
+    [
+      "Distant Horizons",
+      "dh-full-256-a",
+      "Matched processors · 6 DH workers"
+    ],
+    [
+      "Horizon · corner shading",
+      "corner-warm-256",
+      "Restart · retained world and cache"
+    ],
+    [
+      "Voxy + Voxygen",
+      "vox-warm-256-a",
+      "Restart · retained world and cache"
+    ],
+    [
+      "Distant Horizons",
+      "dh-warm-256-a",
+      "Restart · retained world and cache"
+    ],
+    [
+      "Voxy + Voxygen C",
+      "vox-full-256-c",
+      "Repeats · decorated"
+    ],
+    [
+      "Distant Horizons B",
+      "dh-full-256-b",
+      "Repeats · mixed mode"
+    ],
+    [
+      "Voxy + Voxygen B",
+      "vox-full-256-b",
+      "Failure · 6 generation errors"
+    ]
+  ]
+}

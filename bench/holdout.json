@@ -1,0 +1,8 @@
+[
+    {"name":"village-across-meadow", "from":[-536,192,56], "to":[-537,192,56], "yaw":72.897, "pitch":17},
+    {"name":"coast-at-water-level", "from":[-488,82,40], "to":[-487,82,40], "yaw":-65, "pitch":5},
+    {"name":"ocean-to-beach", "from":[-504,135,72], "to":[-503,135,73], "yaw":-35, "pitch":16},
+    {"name":"river-below-woods", "from":[-536,143,56], "to":[-537,143,57], "yaw":36, "pitch":14},
+    {"name":"canopy-facing-northwest", "from":[584,239,840], "to":[583,239,839], "yaw":137, "pitch":24},
+    {"name":"ridge-from-below", "from":[616,190,872], "to":[616,190,873], "yaw":-5, "pitch":2}
+]
