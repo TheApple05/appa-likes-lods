@@ -19,7 +19,7 @@ index 9179331ccabb6fe2199013b88dc3a1dbb0590177..d23f7b8c22d3fde25110f9ab3d0a4b97
              lod_cache_invalidated: false,
              lod_cache_validated: false,
 diff --git a/crates/horizon-client/src/game/world/integrated.rs b/crates/horizon-client/src/game/world/integrated.rs
-index 5ae085a2a8128412c4199093b8b84f9ff8f32056..e0e63d8860a99f233b56ec6fd7b253957dac7e1b 100644
+index 5ae085a2a8128412c4199093b8b84f9ff8f32056..645eca487c5a8dfae226beb07e5dfb2979f4c3df 100644
 --- a/crates/horizon-client/src/game/world/integrated.rs
 +++ b/crates/horizon-client/src/game/world/integrated.rs
 @@ -33,7 +33,7 @@ use std::{
@@ -40,7 +40,7 @@ index 5ae085a2a8128412c4199093b8b84f9ff8f32056..e0e63d8860a99f233b56ec6fd7b25395
 +/// A single lookup for this visit to a level. A busy server may answer
 +/// after CALL_TIMEOUT. Keep the receiver until it answers or we leave.
 +pub(super) struct LodRequest {
-+    dim: Dim,
++    pub(super) dim: Dim,
 +    reply: Receiver<Option<FarSource>>,
 +    retry_at: Instant,
 +}
@@ -107,7 +107,7 @@ index 5ae085a2a8128412c4199093b8b84f9ff8f32056..e0e63d8860a99f233b56ec6fd7b25395
      /// Queue every change, even if the currently published tree still has the requested state:
      /// an earlier update may be waiting for a busy server thread.
      fn queue_pregen_option(&self, enabled: bool) {
-@@ -1768,6 +1830,48 @@ pub(super) mod tests {
+@@ -1768,6 +1830,76 @@ pub(super) mod tests {
      use super::*;
      use mod_api::prelude::*;
  
@@ -137,6 +137,34 @@ index 5ae085a2a8128412c4199093b8b84f9ff8f32056..e0e63d8860a99f233b56ec6fd7b25395
 +    }
 +
 +    #[test]
++    #[ignore = "daily"]
++    fn a_split_guest_cannot_drain_edits_while_the_owner_waits_for_its_lod_source() {
++        use horizon_client::{chunk::Chunk, lan::handoff};
++        use horizon_core::LevelName;
++
++        super::super::native_entity_refs::tests::with_client_game(|guest| {
++            let _pipe = super::super::native_client_session::tests::logged_client(guest);
++            guest.options.split_guest = true;
++            let dim = Dim::Overworld;
++            let mut pending = None;
++            let mut reply = None;
++            let now = Instant::now();
++            assert!(LodRequest::poll(&mut pending, dim, now, |tx| reply = Some(tx)).is_none());
++            let edit = Arc::new(Chunk::empty(31, 19));
++            handoff::changed(LevelName::OVERWORLD, &edit);
++            guest.update_world();
++            assert!(guest.remote.is_some());
++            reply
++                .unwrap()
++                .send(Some(guest.streaming.lod_source()))
++                .unwrap();
++            assert!(LodRequest::poll(&mut pending, dim, now, |_| panic!("lost reply")).is_some());
++            let edits = handoff::take_changed(dim.id());
++            assert!(edits.iter().any(|chunk| Arc::ptr_eq(chunk, &edit)));
++        });
++    }
++
++    #[test]
 +    fn a_missing_lod_level_is_retried_and_old_replies_are_retired() {
 +        let mut pending = None;
 +        let now = Instant::now();
@@ -157,16 +185,16 @@ index 5ae085a2a8128412c4199093b8b84f9ff8f32056..e0e63d8860a99f233b56ec6fd7b25395
          mod_api::PermissionNode::new("test.jail", mod_api::PermissionValueType::Boolean)
      }
 diff --git a/crates/horizon-client/src/game/world/world_update.rs b/crates/horizon-client/src/game/world/world_update.rs
-index 4d963eca8225052748e36adb3e2daaa793b7d438..9b9d8689467d113fdfd513d42247b9a230add164 100644
+index 4d963eca8225052748e36adb3e2daaa793b7d438..87d7c9e26b6f9c44fe3ff23317cb2bf8fc8fa074 100644
 --- a/crates/horizon-client/src/game/world/world_update.rs
 +++ b/crates/horizon-client/src/game/world/world_update.rs
 @@ -116,6 +116,10 @@ impl Game<'_> {
              remote.session.cancel_far_terrain();
          }
          self.lod = None;
-+        if self.lod_request.take().is_some() {
-+            // Discard edits held for the cancelled lookup before entering another level.
-+            drop(horizon_client::lan::handoff::take_changed());
++        if let Some(request) = self.lod_request.take() {
++            // The server may already have published edits for the next level.
++            drop(horizon_client::lan::handoff::take_changed(request.dim.id()));
 +        }
          self.lod_source_attempted = false;
          self.lod_observe.clear();
@@ -208,7 +236,7 @@ index 4d963eca8225052748e36adb3e2daaa793b7d438..9b9d8689467d113fdfd513d42247b9a2
          if let Some(source) = source {
              let mut lod = horizon_client::lod::Lod::new(source, self.worker_context());
              if arm_first_load {
-@@ -323,11 +332,11 @@ impl Game<'_> {
+@@ -323,12 +332,14 @@ impl Game<'_> {
      }
      /// The integrated handoff: the columns the single-player server changed
      /// in bulk without sending them, which far terrain still drew as this
@@ -220,7 +248,175 @@ index 4d963eca8225052748e36adb3e2daaa793b7d438..9b9d8689467d113fdfd513d42247b9a2
 +    /// resident, so the initial replay of loaded chunks can't recover them.
      fn apply_handoff_lod_edits(&mut self) {
 -        if self.remote.is_some() {
-+        if self.remote.is_some() && self.lod_request.is_none() {
-             let changed = horizon_client::lan::handoff::take_changed();
+-            let changed = horizon_client::lan::handoff::take_changed();
++        // Only the owner has the integrated server. A split-screen guest
++        // updates in the same process while the owner's lookup is pending.
++        if self.integrated.is_some() && self.remote.is_some() && self.lod_request.is_none() {
++            let changed = horizon_client::lan::handoff::take_changed(self.dim.id());
              if let Some(lod) = &mut self.lod {
                  for chunk in changed {
+                     let column = (chunk.x, chunk.z);
+diff --git a/crates/horizon-client/src/lan/handoff.rs b/crates/horizon-client/src/lan/handoff.rs
+index 3fdccfc2c7ccefedf7c22312e7336857c7164f88..8431f6cedcd027bd75baec6172edd7736c751e69 100644
+--- a/crates/horizon-client/src/lan/handoff.rs
++++ b/crates/horizon-client/src/lan/handoff.rs
+@@ -17,6 +17,7 @@
+ //! `take_changed`).
+ use crate::chunk::{Chunk, Section};
+ use crate::fast_hash::FxHashMap;
++use horizon_core::LevelName;
+ use std::sync::{Arc, Mutex, Weak};
+ 
+ /// Columns offered and not taken yet before the dead ones are swept.
+@@ -31,35 +32,58 @@ struct Offer {
+ static OFFERED: Mutex<Option<FxHashMap<(i32, i32), Offer>>> = Mutex::new(None);
+ 
+ /// Columns changed in bulk and not sent to the window, the latest of each, until the window takes them.
+-static CHANGED: Mutex<Option<FxHashMap<(i32, i32), Arc<Chunk>>>> = Mutex::new(None);
+-/// The most columns waiting for the window: past them the later changes are left out (a window that stopped
+-/// taking them, as a server with no window of its own never does, holds no more than this).
++static CHANGED: Mutex<Option<Changes>> = Mutex::new(None);
++
++#[derive(Default)]
++struct Changes {
++    level: LevelName,
++    columns: FxHashMap<(i32, i32), Arc<Chunk>>,
++}
++
++/// Bound the snapshots held while the owner waits for a source. Repeated edits still replace the same column.
+ const CHANGED_MAX: usize = 1 << 13;
+ 
+-/// The server changed `chunk` in bulk and didn't send it to the player on its memory connection: the window's far
+-/// terrain is to summarize it again.
+-pub fn changed(chunk: &Arc<Chunk>) {
++/// The server changed a column in bulk without sending it to the integrated owner.
++pub fn changed(level: LevelName, chunk: &Arc<Chunk>) {
+     let Ok(mut changed) = CHANGED.lock() else {
+         return;
+     };
+-    let changed = changed.get_or_insert_with(Default::default);
++    let changed = changed.get_or_insert_with(Changes::default);
++    // Only the integrated owner publishes here. It can enter the next
++    // level before its window has handled the respawn.
++    if changed.level != level {
++        changed.columns.clear();
++        changed.level = level;
++    }
+     let key = (chunk.x, chunk.z);
+-    if changed.len() < CHANGED_MAX || changed.contains_key(&key) {
+-        changed.insert(key, chunk.clone());
++    if changed.columns.len() < CHANGED_MAX || changed.columns.contains_key(&key) {
++        changed.columns.insert(key, chunk.clone());
+     }
+ }
+ 
+-/// The columns changed in bulk since the window last asked (`changed`), each once, as it was last changed.
+-pub fn take_changed() -> Vec<Arc<Chunk>> {
+-    match CHANGED.lock() {
+-        Ok(mut changed) => changed
+-            .take()
+-            .map(|c| c.into_values().collect())
+-            .unwrap_or_default(),
+-        Err(_) => Vec::new(),
++/// A column sent to the owner supersedes an unsent snapshot, even if the
++/// window forgets it again before its far terrain source arrives.
++pub(super) fn sent(level: LevelName, keys: impl Iterator<Item = (i32, i32)>) {
++    if let Ok(mut changed) = CHANGED.lock()
++        && let Some(changed) = changed.as_mut()
++        && changed.level == level
++    {
++        for key in keys {
++            changed.columns.remove(&key);
++        }
+     }
+ }
+ 
++/// The columns changed in bulk since the window last asked (`changed`), each once, as it was last changed.
++pub fn take_changed(level: &str) -> Vec<Arc<Chunk>> {
++    CHANGED
++        .lock()
++        .ok()
++        .and_then(|mut changed| changed.take_if(|c| c.level == level))
++        .map(|c| c.columns.into_values().collect())
++        .unwrap_or_default()
++}
++
+ /// The server sends `chunk` to a player on its memory connection.
+ pub fn offer(chunk: &Chunk) {
+     let Ok(mut offered) = OFFERED.lock() else {
+@@ -194,10 +218,11 @@ mod tests {
+         let mut again = column(903);
+         again.set(1, MIN_Y + 3, 2, 9);
+         let other = Arc::new(column(904));
+-        changed(&first);
+-        changed(&other);
+-        changed(&Arc::new(again));
+-        let mut taken = take_changed();
++        let level = LevelName::OVERWORLD;
++        changed(level, &first);
++        changed(level, &other);
++        changed(level, &Arc::new(again));
++        let mut taken = take_changed(&level);
+         taken.sort_by_key(|c| (c.x, c.z));
+         assert_eq!(taken.len(), 2);
+         assert_eq!(
+@@ -206,6 +231,23 @@ mod tests {
+             "the column as it was last changed"
+         );
+         assert!(Arc::ptr_eq(&taken[1], &other));
+-        assert!(take_changed().is_empty(), "taken once");
++        assert!(take_changed(&level).is_empty(), "taken once");
++
++        // A pending lookup outlives a send, then a change of level.
++        changed(level, &first);
++        sent(level, std::iter::once((first.x, first.z)));
++        assert!(
++            take_changed(&level).is_empty(),
++            "sent column supersedes the edit"
++        );
++        changed(level, &first);
++        changed(LevelName::END, &other);
++        assert!(
++            take_changed(&level).is_empty(),
++            "cancel only the old lookup"
++        );
++        let destination = take_changed(&LevelName::END);
++        assert_eq!(destination.len(), 1);
++        assert!(Arc::ptr_eq(&destination[0], &other));
+     }
+ }
+diff --git a/crates/horizon-client/src/lan/hub.rs b/crates/horizon-client/src/lan/hub.rs
+index fa3af835d9d59104beba29030ae850fd3db92c1b..6363d7b485a76fbf38b70b149a43f722780e6f89 100644
+--- a/crates/horizon-client/src/lan/hub.rs
++++ b/crates/horizon-client/src/lan/hub.rs
+@@ -4634,6 +4634,9 @@ impl Hub {
+                         g.far_sent_chunks.extend(far_keys.clone());
+                     }
+                 }
++                if self.singleplayer_owner == Some(g.uuid) {
++                    super::handoff::sent(g.dimension, near_keys.clone().chain(far_keys.clone()));
++                }
+                 g.sent_chunks.extend(near_keys.chain(far_keys));
+                 g.far_cursor -= far.partition_point(|&idx| idx < g.far_cursor);
+                 if let Some(index) = &mut g.far_retry {
+diff --git a/crates/horizon-client/src/lan/hub/block_changes.rs b/crates/horizon-client/src/lan/hub/block_changes.rs
+index f6e2dde320b3aa806d0a4d9467f1d5f676c12a79..3efc08727cbad4529ed671f237fa21d9c2c9d974 100644
+--- a/crates/horizon-client/src/lan/hub/block_changes.rs
++++ b/crates/horizon-client/src/lan/hub/block_changes.rs
+@@ -135,13 +135,14 @@ impl Hub {
+                 !self.terrain_protected(g.conn, &g.dimension)
+                     && self.here(g)
+                     && g.address == crate::lan::conn::MEMORY_ADDRESS
++                    && self.singleplayer_owner == Some(g.uuid)
+                     && !g.sent_chunks.contains(key)
+             };
+             for key in &bulk {
+                 if let Some(chunk) = world.chunks.get(key)
+-                    && self.guests.iter().any(|g| unsent(g, key))
++                    && let Some(owner) = self.guests.iter().find(|g| unsent(g, key))
+                 {
+-                    crate::lan::handoff::changed(chunk);
++                    crate::lan::handoff::changed(owner.dimension, chunk);
+                 }
+             }
+             let recording = self.recording();

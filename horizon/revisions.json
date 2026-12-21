@@ -23,10 +23,11 @@
   "retry": {
     "base": "7bb1dbb16cee81d9f44b45553ab378e258aa8e16",
     "patch": "source-retry.patch",
-    "sha256": "d1051ee7fc563e69ee94dd150a9688c8ad92594ada6c5c16bf57d87facb6bf9b",
+    "sha256": "8d0c3d4dcb59573b348e2cc53308652d78a30fe235d4d5dec0f7634150469392",
     "stage": "Matched in-game recovery verified",
-    "commit": "a562273f9a5aa9f78e0411192886cbacd9b8174d",
+    "commit": "9cf07d074af3bf43e8f0707e0436ff144d0a7e20",
     "issue": "https://github.com/horizon-rust/horizon/issues/25713",
-    "evidence": "retry-check/README.md"
+    "evidence": "retry-check/README.md",
+    "pr": "https://github.com/horizon-rust/horizon/pull/25771"
   }
 }
