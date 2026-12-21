@@ -420,3 +420,15 @@ index f6e2dde320b3aa806d0a4d9467f1d5f676c12a79..3efc08727cbad4529ed671f237fa21d9
                  }
              }
              let recording = self.recording();
+diff --git a/tools/ci/ignored-tests/daily-horizon-client.txt b/tools/ci/ignored-tests/daily-horizon-client.txt
+index 673322ca40898627f54ee379a1ca4c0df5b3ca4f..668fbf0951804a6e3c54037bf5c364f06540e324 100644
+--- a/tools/ci/ignored-tests/daily-horizon-client.txt
++++ b/tools/ci/ignored-tests/daily-horizon-client.txt
+@@ -98,6 +98,7 @@ horizon-client game::gui_clips::dispatch_tests::a_hook_call_clips_what_its_mod_d
+ horizon-client game::gui_entity::tests::a_screen_draws_a_mob_by_type_once_and_refuses_what_it_cant_draw lib daily game-boot
+ horizon-client game::horse_jump_sound_tests::a_guests_riding_jump_plays_the_jump_sound_once lib daily resources
+ horizon-client game::initial_spawn_tests::a_spawn_search_follows_the_level_seed lib daily resources
++horizon-client game::integrated::tests::a_split_guest_cannot_drain_edits_while_the_owner_waits_for_its_lod_source lib daily resources
+ horizon-client game::item_actions::interaction_click_tests::a_click_on_a_server_interaction_records_it_and_ends_there lib daily game-boot
+ horizon-client game::item_entities::give_fake_item_tests::give_that_fits_draws_from_the_players_random lib daily resources
+ horizon-client game::item_entities::give_fake_item_tests::give_that_fits_spawns_a_fake_item_that_is_never_picked_up lib daily resources

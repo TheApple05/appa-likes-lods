@@ -2,7 +2,7 @@
 
 On [stock Horizon](https://github.com/horizon-rust/horizon/commit/7bb1dbb16cee81d9f44b45553ab378e258aa8e16), the single-player view stayed at six chunks until LODs were toggled. [The fix](../source-retry.patch) restored a 32-chunk terrain range on its own. The captures were taken 15 seconds after the server resumed, before any settings change.
 
-| Stock · `7bb1dbb16cee` | Patched · `9cf07d074af3` |
+| Stock · `7bb1dbb16cee` | Patched · `5da27018ccd2` |
 | --- | --- |
 | [![Stock view with near terrain only](stock.png)](stock.png) | [![Patched view with distant snow peaks](candidate.png)](candidate.png) |
 | [Stock status](stock.json) | [Patched status](candidate.json) |
@@ -12,10 +12,10 @@ On [stock Horizon](https://github.com/horizon-rust/horizon/commit/7bb1dbb16cee81
 | Requested LOD distance | 32 | 32 |
 | Near chunks already loaded | 213 | 213 |
 | Server timeout warnings | 1 | 0 |
-| First status request during the pause | 9,765 ms | 16 ms |
+| First status request during the pause | 9,765 ms | 31 ms |
 | Terrain range after 15 seconds | 6 | 32 |
 | Active far tiles after 15 seconds | 0 | 1,577 |
-| Resident far quads after 15 seconds | 0 | 3,800,096 |
+| Resident far quads after 15 seconds | 0 | 3,827,027 |
 
 ## Method
 
