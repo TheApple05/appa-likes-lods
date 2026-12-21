@@ -1,6 +1,8 @@
+diff --git a/crates/horizon-client/src/game.rs b/crates/horizon-client/src/game.rs
+index 9179331ccabb6fe2199013b88dc3a1dbb0590177..d23f7b8c22d3fde25110f9ab3d0a4b9770102212 100644
 --- a/crates/horizon-client/src/game.rs
 +++ b/crates/horizon-client/src/game.rs
-@@ -1196,6 +1196,7 @@
+@@ -1196,6 +1196,7 @@ struct Game<'a> {
      world_biomes_base: Option<Arc<Biomes>>,
      streaming: Streaming,
      lod: Option<horizon_client::lod::Lod>,
@@ -8,7 +10,7 @@
      lod_source_attempted: bool,
      lod_cache_invalidated: bool,
      lod_cache_validated: bool,
-@@ -11775,6 +11776,7 @@
+@@ -11775,6 +11776,7 @@ impl<'a> Game<'a> {
              world,
              streaming,
              lod: None,
@@ -16,56 +18,11 @@
              lod_source_attempted: false,
              lod_cache_invalidated: false,
              lod_cache_validated: false,
---- a/crates/horizon-client/src/game/world/world_update.rs
-+++ b/crates/horizon-client/src/game/world/world_update.rs
-@@ -116,6 +116,7 @@
-             remote.session.cancel_far_terrain();
-         }
-         self.lod = None;
-+        self.lod_request = None;
-         self.lod_source_attempted = false;
-         self.lod_observe.clear();
-         self.far_beacons.clear();
-@@ -142,7 +143,7 @@
-         let in_world = self.renderer.is_some() && self.player.is_some() && self.title.is_none();
-         let enabled = in_world && self.far_terrain_choice().0 > 0;
-         if !enabled {
--            if self.lod.is_some() || self.lod_source_attempted {
-+            if self.lod.is_some() || self.lod_source_attempted || self.lod_request.is_some() {
-                 // Turning far terrain off drops its tiles here, not through
-                 // `Lod::removed`: that drop is the unload the pending
-                 // release waits to go quiet after (#19332).
-@@ -177,12 +178,15 @@
-         {
-             return;
-         }
--        self.lod_source_attempted = true;
--        let arm_first_load = std::mem::take(&mut self.lod_first_load);
-         self.lod_level = None;
-         let dim = self.dim;
-         let source = match (&self.integrated, self.server_far_terrain(), &self.remote) {
--            (Some(server), ..) => server.call(move |game| game.lod_source_in(dim)).flatten(),
-+            (Some(server), ..) => {
-+                let Some(source) = server.poll_lod_source(dim, &mut self.lod_request) else {
-+                    return;
-+                };
-+                Some(source)
-+            }
-             (None, Some(offer), Some(remote)) => {
-                 let states = self.res.facts().states.len() as u32;
-                 let biomes = self.res.biomes().index.clone();
-@@ -245,6 +249,8 @@
-             }),
-             _ => Some(self.streaming.lod_source()),
-         };
-+        self.lod_source_attempted = true;
-+        let arm_first_load = std::mem::take(&mut self.lod_first_load);
-         if let Some(source) = source {
-             let mut lod = horizon_client::lod::Lod::new(source, self.worker_context());
-             if arm_first_load {
+diff --git a/crates/horizon-client/src/game/world/integrated.rs b/crates/horizon-client/src/game/world/integrated.rs
+index 5ae085a2a8128412c4199093b8b84f9ff8f32056..e0e63d8860a99f233b56ec6fd7b253957dac7e1b 100644
 --- a/crates/horizon-client/src/game/world/integrated.rs
 +++ b/crates/horizon-client/src/game/world/integrated.rs
-@@ -33,7 +33,7 @@
+@@ -33,7 +33,7 @@ use std::{
      sync::{
          Arc, Mutex,
          atomic::{AtomicBool, AtomicI32, AtomicU16, AtomicU32, Ordering},
@@ -74,7 +31,7 @@
      },
      thread::JoinHandle,
      time::{Duration, Instant},
-@@ -186,6 +186,52 @@
+@@ -186,6 +186,52 @@ impl Drop for Finished {
  /// Work the window hands its server thread (`MinecraftServer.execute`).
  type Task = Box<dyn FnOnce(&mut Game<'_>) + Send>;
  
@@ -127,7 +84,7 @@
  /// The window's handle on its server thread.
  pub(super) struct Integrated {
      flags: Arc<Flags>,
-@@ -198,6 +244,22 @@
+@@ -198,6 +244,22 @@ pub(super) struct Integrated {
      pub rule_registry: Arc<horizon_client::gamerules::RuleRegistry>,
  }
  impl Integrated {
@@ -150,7 +107,7 @@
      /// Queue every change, even if the currently published tree still has the requested state:
      /// an earlier update may be waiting for a busy server thread.
      fn queue_pregen_option(&self, enabled: bool) {
-@@ -1768,6 +1830,48 @@
+@@ -1768,6 +1830,48 @@ pub(super) mod tests {
      use super::*;
      use mod_api::prelude::*;
  
@@ -199,3 +156,71 @@
      fn jail() -> mod_api::PermissionNode {
          mod_api::PermissionNode::new("test.jail", mod_api::PermissionValueType::Boolean)
      }
+diff --git a/crates/horizon-client/src/game/world/world_update.rs b/crates/horizon-client/src/game/world/world_update.rs
+index 4d963eca8225052748e36adb3e2daaa793b7d438..9b9d8689467d113fdfd513d42247b9a230add164 100644
+--- a/crates/horizon-client/src/game/world/world_update.rs
++++ b/crates/horizon-client/src/game/world/world_update.rs
+@@ -116,6 +116,10 @@ impl Game<'_> {
+             remote.session.cancel_far_terrain();
+         }
+         self.lod = None;
++        if self.lod_request.take().is_some() {
++            // Discard edits held for the cancelled lookup before entering another level.
++            drop(horizon_client::lan::handoff::take_changed());
++        }
+         self.lod_source_attempted = false;
+         self.lod_observe.clear();
+         self.far_beacons.clear();
+@@ -142,7 +146,7 @@ impl Game<'_> {
+         let in_world = self.renderer.is_some() && self.player.is_some() && self.title.is_none();
+         let enabled = in_world && self.far_terrain_choice().0 > 0;
+         if !enabled {
+-            if self.lod.is_some() || self.lod_source_attempted {
++            if self.lod.is_some() || self.lod_source_attempted || self.lod_request.is_some() {
+                 // Turning far terrain off drops its tiles here, not through
+                 // `Lod::removed`: that drop is the unload the pending
+                 // release waits to go quiet after (#19332).
+@@ -177,12 +181,15 @@ impl Game<'_> {
+         {
+             return;
+         }
+-        self.lod_source_attempted = true;
+-        let arm_first_load = std::mem::take(&mut self.lod_first_load);
+         self.lod_level = None;
+         let dim = self.dim;
+         let source = match (&self.integrated, self.server_far_terrain(), &self.remote) {
+-            (Some(server), ..) => server.call(move |game| game.lod_source_in(dim)).flatten(),
++            (Some(server), ..) => {
++                let Some(source) = server.poll_lod_source(dim, &mut self.lod_request) else {
++                    return;
++                };
++                Some(source)
++            }
+             (None, Some(offer), Some(remote)) => {
+                 let states = self.res.facts().states.len() as u32;
+                 let biomes = self.res.biomes().index.clone();
+@@ -245,6 +252,8 @@ impl Game<'_> {
+             }),
+             _ => Some(self.streaming.lod_source()),
+         };
++        self.lod_source_attempted = true;
++        let arm_first_load = std::mem::take(&mut self.lod_first_load);
+         if let Some(source) = source {
+             let mut lod = horizon_client::lod::Lod::new(source, self.worker_context());
+             if arm_first_load {
+@@ -323,11 +332,11 @@ impl Game<'_> {
+     }
+     /// The integrated handoff: the columns the single-player server changed
+     /// in bulk without sending them, which far terrain still drew as this
+-    /// window last saw them, summarized again. Taken every tick on a remote
+-    /// client, far terrain on or off, so none waits. Client presentation of
+-    /// a server-side edit; the server itself never reads the handoff.
++    /// window last saw them, summarized again. Keep the latest edits in the
++    /// bounded handoff while waiting for the source. These columns aren't
++    /// resident, so the initial replay of loaded chunks can't recover them.
+     fn apply_handoff_lod_edits(&mut self) {
+-        if self.remote.is_some() {
++        if self.remote.is_some() && self.lod_request.is_none() {
+             let changed = horizon_client::lan::handoff::take_changed();
+             if let Some(lod) = &mut self.lod {
+                 for chunk in changed {

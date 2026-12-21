@@ -1,0 +1,177 @@
+{
+  "commit": "a562273f9a5aa9f78e0411192886cbacd9b8174d",
+  "version": "26.4.1",
+  "title": true,
+  "camera": {
+    "active": true,
+    "fov": 70.0,
+    "path": null,
+    "pitch": 12.0,
+    "position": [
+      560.0,
+      281.62,
+      860.0
+    ],
+    "roll": null,
+    "yaw": -90.0
+  },
+  "before": {
+    "screen": "playing",
+    "dimension": "minecraft:overworld",
+    "render_distance": 6,
+    "chunks": 213,
+    "frames": 605,
+    "position": [
+      560.0,
+      280.0,
+      860.0
+    ],
+    "yaw": -90.0,
+    "pitch": 12.0,
+    "distance": 0,
+    "effective_distance": 0,
+    "terrain_distance": 6,
+    "source": "none",
+    "source_attempted": false,
+    "active_tiles": 0,
+    "resident_quads": 0,
+    "far_detail": "full"
+  },
+  "pause_seconds": 12.0,
+  "while_paused": {
+    "sent_s": 0.282,
+    "received_s": 0.313,
+    "status": {
+      "screen": "playing",
+      "dimension": "minecraft:overworld",
+      "render_distance": 6,
+      "chunks": 213,
+      "frames": 642,
+      "position": [
+        560.0,
+        280.0,
+        860.0
+      ],
+      "yaw": -90.0,
+      "pitch": 12.0,
+      "distance": 32,
+      "effective_distance": 32,
+      "terrain_distance": 6,
+      "source": "none",
+      "source_attempted": false,
+      "active_tiles": 0,
+      "resident_quads": 0,
+      "far_detail": "full"
+    }
+  },
+  "before_resume": {
+    "sent_s": 10.86,
+    "received_s": 10.891,
+    "status": {
+      "screen": "playing",
+      "dimension": "minecraft:overworld",
+      "render_distance": 6,
+      "chunks": 213,
+      "frames": 1276,
+      "position": [
+        560.0,
+        280.0,
+        860.0
+      ],
+      "yaw": -90.0,
+      "pitch": 12.0,
+      "distance": 32,
+      "effective_distance": 32,
+      "terrain_distance": 6,
+      "source": "none",
+      "source_attempted": false,
+      "active_tiles": 0,
+      "resident_quads": 0,
+      "far_detail": "full"
+    }
+  },
+  "after_server_reply": {
+    "screen": "playing",
+    "dimension": "minecraft:overworld",
+    "render_distance": 6,
+    "chunks": 213,
+    "frames": 1347,
+    "position": [
+      560.0,
+      280.0,
+      860.0
+    ],
+    "yaw": -90.0,
+    "pitch": 12.0,
+    "distance": 32,
+    "effective_distance": 32,
+    "terrain_distance": 32,
+    "source": "integrated",
+    "source_attempted": true,
+    "active_tiles": 0,
+    "resident_quads": 0,
+    "far_detail": "full"
+  },
+  "after_15s": {
+    "screen": "playing",
+    "dimension": "minecraft:overworld",
+    "render_distance": 6,
+    "chunks": 213,
+    "frames": 2242,
+    "position": [
+      560.0,
+      280.0,
+      860.0
+    ],
+    "yaw": -90.0,
+    "pitch": 12.0,
+    "distance": 32,
+    "effective_distance": 32,
+    "terrain_distance": 32,
+    "source": "integrated",
+    "source_attempted": true,
+    "active_tiles": 215,
+    "resident_quads": 636898,
+    "far_detail": "full"
+  },
+  "camera_after": {
+    "active": true,
+    "fov": 70.0,
+    "path": null,
+    "pitch": 12.0,
+    "position": [
+      560.0,
+      281.62,
+      860.0
+    ],
+    "roll": null,
+    "yaw": -90.0
+  },
+  "toggle_control": {
+    "screen": "playing",
+    "dimension": "minecraft:overworld",
+    "render_distance": 6,
+    "chunks": 213,
+    "frames": 2404,
+    "position": [
+      560.0,
+      280.0,
+      860.0
+    ],
+    "yaw": -90.0,
+    "pitch": 12.0,
+    "distance": 32,
+    "effective_distance": 32,
+    "terrain_distance": 32,
+    "source": "integrated",
+    "source_attempted": true,
+    "active_tiles": 60,
+    "resident_quads": 183571,
+    "far_detail": "full"
+  },
+  "recovered_without_toggle": true,
+  "exit_code": 0,
+  "server_timeout_count": 0,
+  "binary_sha256": "1781df60b13a24595b144a05317617441ca8fdf17b2df2ee44c5a7bc8d1d0136",
+  "image_sha256": "e5e554e3bf49d766a949072a2f2d4087d40a55e449b9f373ebbf861710c8876d"
+}

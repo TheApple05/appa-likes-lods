@@ -10,7 +10,7 @@ Private working copy of Horizon distant terrain development. The active experime
 | [26.3](horizon/26.3) | Changed source files at `1f7bc6e78f8f` |
 | [History](horizon/lod-history.bundle) | 121 project commits, including the earlier 26.4.1 branch at `d33bd181cc6e` |
 | [Revisions](horizon/revisions.json) | Exact upstream bases, branch heads and Git trees |
-| [Single-player retry](horizon/source-retry.patch) | Separate source lookup fix against upstream `7bb1dbb16cee`, pending in-game verification |
+| [Single-player retry](horizon/source-retry.patch) | [Matched game check](horizon/retry-check/) for automatic recovery after a slow server tick |
 | [Implementation notes](Implementation.md) | Earlier findings, limitations and local artifact locations |
 | [Development tools](bench/) | Test inputs, experiments, analysis and capture utilities |
 
