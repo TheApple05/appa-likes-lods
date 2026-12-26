@@ -73,7 +73,7 @@ fn fixtures(
         fn set_biome_blend(&self, _radius: i32) {}
     }
     impl TintFallback for Lod {}
-    assert!(matches!(mode, "water" | "leaves" | "leaves-opaque" | "tint" | "tint-off"));
+    assert!(matches!(mode, "water" | "leaves" | "leaves-opaque" | "leaves-hidden" | "tint" | "tint-off"));
     let registry = assets.registry;
     let facts = BlockFacts::load(root, registry).unwrap();
     let biomes = Arc::new(
@@ -181,7 +181,12 @@ fn fixtures(
         part_tables: Default::default(),
     });
     let mut lod = Lod::new(Arc::new(Source(columns)), context);
-    lod.set_leaf_faces(mode != "leaves-opaque", LeafCullingMode::Off);
+    let culling = if mode == "leaves-hidden" {
+        LeafCullingMode::Hidden
+    } else {
+        LeafCullingMode::Off
+    };
+    lod.set_leaf_faces(mode != "leaves-opaque", culling);
     if mode.starts_with("tint") {
         lod.set_biome_blend(if mode == "tint-off" { 0 } else { 3 });
     }
