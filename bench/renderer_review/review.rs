@@ -3,6 +3,10 @@
     let handoff = mode == "handoff" || mode == "reverse" || mode == "full";
     let (camera,yaw,pitch,fov) = if handoff {
         ([16.,96.,16.], 0., 90., 43.)
+    } else if mode == "sample" {
+        ([16.,96.,304.], 0., 90., 61.)
+    } else if mode.starts_with("tint") {
+        ([8.,79.,0.5], 0., 64., 65.)
     } else if mode.starts_with("water") {
         ([15.5,70.5,-4.5], 31., 19., 65.)
     } else {
@@ -67,6 +71,8 @@
         std::thread::sleep(Duration::from_millis(650));
         renderer.upload_lods(budget);
         shot(&mut renderer,"settled")?;
+    } else if mode == "sample" {
+        sample_probe(&root, Arc::new(assets), Arc::new(render), &mut renderer, shot)?;
     } else {
         let tiles = fixtures(&root, Arc::new(assets), Arc::new(render), &mode);
         assert!(!tiles.is_empty());

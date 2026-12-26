@@ -11,4 +11,4 @@ probe = (root/'review.rs').read_text(encoding='utf-8')
 fixtures = (root/'fixtures.rs').read_text(encoding='utf-8')
 dest = examples/'lod_review.rs'
 assert not dest.exists()
-dest.write_text('#![allow(unused)]\n' + prefix + probe + app + fixtures,encoding='utf-8')
+dest.write_text('#![allow(unused)]\n' + prefix + probe + app + fixtures + '\n' + (root/'sample_proof.rs').read_text(encoding='utf-8'),encoding='utf-8')

@@ -68,7 +68,12 @@ fn fixtures(
         fn set_leaf_faces(&self, _cutouts: bool, _mode: LeafCullingMode) {}
     }
     impl LeafFallback for Lod {}
-    assert!(matches!(mode, "water" | "leaves" | "leaves-opaque"));
+    #[allow(dead_code)]
+    trait TintFallback {
+        fn set_biome_blend(&self, _radius: i32) {}
+    }
+    impl TintFallback for Lod {}
+    assert!(matches!(mode, "water" | "leaves" | "leaves-opaque" | "tint" | "tint-off"));
     let registry = assets.registry;
     let facts = BlockFacts::load(root, registry).unwrap();
     let biomes = Arc::new(
@@ -109,6 +114,11 @@ fn fixtures(
     let trunk = block("minecraft:oak_log");
     let columns = Arc::new(std::array::from_fn(|i| {
         let (x, z) = ((i % 16) as i32, (i / 16) as i32);
+        let biome = if mode.starts_with("tint") {
+            biomes.id(if x < 8 { "minecraft:badlands" } else { "minecraft:jungle" })
+        } else {
+            biome
+        };
         let mut c = Column::default();
         if !(1..15).contains(&x) || !(1..15).contains(&z) {
             return c;
@@ -142,7 +152,7 @@ fn fixtures(
             };
             add(floor, top, state);
             surface.water = Some((i32::from(top), state));
-        } else if mode != "water" {
+        } else if mode.starts_with("leaves") {
             for (cx, cz, y, leaf) in [(4, 5, 68, oak), (11, 7, 69, birch), (6, 12, 70, oak)] {
                 let (dx, dz) = ((x - cx).abs(), (z - cz).abs());
                 if dx.max(dz) > 3 || dx + dz > 5 {
@@ -172,6 +182,9 @@ fn fixtures(
     });
     let mut lod = Lod::new(Arc::new(Source(columns)), context);
     lod.set_leaf_faces(mode != "leaves-opaque", LeafCullingMode::Off);
+    if mode.starts_with("tint") {
+        lod.set_biome_blend(if mode == "tint-off" { 0 } else { 3 });
+    }
     let wanted = TileKey {
         x: 0,
         z: 0,
