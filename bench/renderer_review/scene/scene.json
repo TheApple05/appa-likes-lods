@@ -1,0 +1,233 @@
+{
+  "settings": {
+    "graphics_api": "Vulkan",
+    "translucent_batching": true,
+    "texture_filtering": 1,
+    "anisotropy_bit": 1,
+    "mipmap_levels": 4,
+    "resolution_scale": 1.0,
+    "fxaa": false,
+    "taa": false,
+    "upscale": 1.0,
+    "render_distance": 12,
+    "lod_distance": 32,
+    "resources": ".",
+    "atlas": {
+      "sprite_size": 64,
+      "texture_layers": 1323,
+      "layers": 12632420824127271997
+    }
+  },
+  "renderer": {
+    "adapter": "NVIDIA GeForce RTX 3090",
+    "backend": "Vulkan",
+    "size": [
+      2560,
+      1440
+    ],
+    "min_y": -64,
+    "sections": 24,
+    "flat_draws": true,
+    "section_cull": true,
+    "section_sides": true,
+    "gpu_culling": false,
+    "gamma": 0.5,
+    "fullbright": false,
+    "improved_transparency": false,
+    "animated_textures": true,
+    "shader_pack": false
+  },
+  "frame": {
+    "camera": [
+      560.0,
+      281.62,
+      860.0
+    ],
+    "yaw": -90.0,
+    "pitch": 12.0,
+    "fov_degrees": 70.0,
+    "eye": [
+      560.0,
+      281.6199998855591,
+      860.0
+    ],
+    "eye_rotation": [
+      -90.0,
+      12.0
+    ],
+    "first_person": true,
+    "bob": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ],
+    "spin": [
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ],
+    "sky": {
+      "sky_color": [
+        0.53946847,
+        0.670265,
+        0.9289515
+      ],
+      "fog_color": [
+        0.6889975,
+        0.7486059,
+        0.85485804
+      ],
+      "sky_light_factor": 1.0,
+      "lightmap_world": 0,
+      "lightmap_weather": [
+        0.0,
+        0.0
+      ],
+      "lightning_flash": false,
+      "sky_light_color": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "block_light_tint": [
+        1.0,
+        0.84705883,
+        0.54901963
+      ],
+      "ambient_light_color": [
+        0.039215688,
+        0.039215688,
+        0.039215688
+      ],
+      "sun_angle": 0.0,
+      "moon_angle": 180.0,
+      "moon_phase": 0,
+      "star_angle": 0.0,
+      "star_brightness": 0.0,
+      "sunrise_color": [
+        1.0,
+        0.8980392,
+        0.2,
+        0.0
+      ],
+      "cloud_color": [
+        1.0,
+        1.0,
+        1.0,
+        0.8
+      ],
+      "sky_light_level": 15.0,
+      "fog_start": 0.0,
+      "fog_end": 1024.0,
+      "cloud_fog_end": 2048.0,
+      "cloud_height": 192.33
+    },
+    "celestial_visibility": {
+      "hide_sun": false,
+      "hide_moon": false,
+      "hide_sunrise": false
+    },
+    "distance": 512.0,
+    "detail_distance": 192.0,
+    "depth_far": 2048.0,
+    "underwater": false,
+    "water_plane": null,
+    "cave_culling": true,
+    "sky_blocked": false,
+    "skybox": true,
+    "end_sky": false,
+    "end_sky_sprite": [
+      0.7434082,
+      0.29231772,
+      0.7746582,
+      0.31315103
+    ],
+    "boss_world_fog": false,
+    "environment_fog": null,
+    "water_fog": [
+      0.10080615,
+      0.121105716,
+      0.27815336
+    ],
+    "fog": {
+      "color": [
+        0.6889975,
+        0.7486059,
+        0.85485804,
+        1.0
+      ],
+      "environmental_start": 0.0,
+      "environmental_end": 1024.0,
+      "render_distance_start": 460.8,
+      "render_distance_end": 512.0,
+      "sky_end": 512.0,
+      "cloud_end": 1024.0
+    },
+    "dark_disc": false,
+    "nether_lighting": false,
+    "glint_alpha": 0.75,
+    "glint_ticks": 165071.0,
+    "hand_fov_degrees": 70.0,
+    "stars": null,
+    "clouds": null,
+    "game_time": 1122.0,
+    "shader_game_time": 0.046775833,
+    "end_portal_sprites": [
+      [
+        0.7434082,
+        0.29231772,
+        0.03125,
+        0.020833313
+      ],
+      [
+        0.25097656,
+        0.29231772,
+        0.0625,
+        0.041666657
+      ]
+    ],
+    "crumbling_sprite": [
+      0.5437012,
+      0.76920575,
+      0.00390625,
+      0.002604127
+    ],
+    "ticks": 337,
+    "darkness": [
+      0.0,
+      0.0
+    ],
+    "night_vision": 0.0,
+    "block_flicker": -0.030603595,
+    "boss_darken": 0.0
+  },
+  "sections": 0,
+  "tiles": 0,
+  "lod_cutout": []
+}
