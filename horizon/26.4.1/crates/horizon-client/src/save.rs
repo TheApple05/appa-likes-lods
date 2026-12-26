@@ -8024,11 +8024,13 @@ fn decode_lod_surfaces(
         Ground,
         Hanging,
     }
-    let light = lod_light_layers(&sections, layout, sky_light);
+    // A palette containing only air or surface plants needs no
+    // lighting. Delay expansion until the first terrain or hanging span.
+    let mut light = None;
     let mut states = BTreeMap::new();
     let mut indices = [0u16; 4096];
     let mut faces = [0u8; 4096];
-    for (section_y, section) in sections {
+    for &(section_y, section) in &sections {
         if let Some(blocks) = section.get("block_states") {
             let Tag::List(palette) = blocks.get("palette")? else {
                 return None;
@@ -8120,6 +8122,26 @@ fn decode_lod_surfaces(
                     *biome = ids.get(usize::from(*biome)).copied().unwrap_or(0);
                 }
             }
+            // After validating both palettes, a plant-only section
+            // can attach only to the top block of the section below.
+            // Its two model states inherit light and biome from that
+            // support. Hanging plants follow the normal path.
+            if palette
+                .iter()
+                .flatten()
+                .all(|&(_, _, placement)| matches!(placement, Placement::Ground))
+            {
+                let plant = |i: usize| palette[usize::from(indices[i])].map(|(state, _, _)| state);
+                for cell in 0..256 {
+                    if let Some(lower) = plant(cell)
+                        && columns[cell].surface.is_none()
+                    {
+                        plants[cell] = Some((section_y * 16, lower, plant(cell + 256)));
+                    }
+                }
+                continue;
+            }
+            let light = light.get_or_insert_with(|| lod_light_layers(&sections, layout, sky_light));
             // A dark section with dark adjacent faces needs no six-way
             // light checks. Include both neighbouring rows at the seam.
             let start = (section_y * 16 - layout.min_y()) as usize * 256;
@@ -8127,7 +8149,7 @@ fn decode_lod_surfaces(
                 .iter()
                 .all(|&v| v == 0);
             if !dark {
-                lod_face_section(&light, start, &mut faces);
+                lod_face_section(light, start, &mut faces);
             }
             for z in 0..16 {
                 for x in 0..16 {

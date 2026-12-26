@@ -205,6 +205,23 @@ impl<G: ChunkGenerator> SavedLodSampler<G> {
     }
 }
 impl<G: ChunkGenerator> crate::streaming::LodSampler for SavedLodSampler<G> {
+    fn skip_backdrop(&self, x: i32, z: i32, stride: i32) -> bool {
+        // A 4x4 or 8x8 parent on fully explored ground decodes the very
+        // same chunk records as its descendants. Let the finer reads run
+        // first. A header is only a cost hint. The final reads still check
+        // pending writes, revisions and record contents normally.
+        if !matches!(stride, 4 | 8) || (self.approximate && stride > SAVED_LOD_STRIDE_REDUCED) {
+            return false;
+        }
+        self.generator
+            .save
+            .far_presence(x >> 4, z >> 4, stride)
+            .is_some_and(|rows| {
+                rows[..stride as usize]
+                    .iter()
+                    .all(|&r| r == (1u16 << stride) - 1)
+            })
+    }
     fn set_detail_waker(&mut self, wake: Box<dyn Fn() + Send + Sync>) {
         self.inner.set_detail_waker(wake);
     }
@@ -229,6 +246,9 @@ impl<G: ChunkGenerator> crate::streaming::LodSampler for SavedLodSampler<G> {
     fn set_approximate(&mut self, approximate: bool) {
         self.approximate = approximate;
         self.inner.set_approximate(approximate);
+    }
+    fn set_detail_footprint(&mut self, view: crate::streaming::DetailFootprint) {
+        self.inner.set_detail_footprint(view);
     }
     fn request_detail(&mut self, chunks: &[(i32, i32)], center: [i32; 2]) {
         self.catch_up();
@@ -282,11 +302,16 @@ impl<G: ChunkGenerator> crate::streaming::LodSampler for SavedLodSampler<G> {
                 return false;
             }
             // A generation batch also returns neighbouring, unrequested chunks.
-            // Their saved builds must take precedence too.
-            let columns = self.saved_columns(key).unwrap_or_else(|| {
-                writes.push((key, generated.clone()));
-                generated
-            });
+            // Prefer a saved build, then the version the player has already
+            // seen. Replaying features from a new view can change the trees
+            // in a previously decorated neighbour.
+            let columns = self
+                .saved_columns(key)
+                .or_else(|| self.generated.get(key.0, key.1))
+                .unwrap_or_else(|| {
+                    writes.push((key, generated.clone()));
+                    generated
+                });
             if !visit((key, columns)) {
                 return false;
             }
@@ -777,6 +802,38 @@ mod tests {
     }
 
     #[test]
+    fn dense_backdrops_skip_decodes_but_final_tiles_still_read_saved_edits() {
+        let Some((assets, biomes, dir, save, chunk)) = fixture("direct-saved") else {
+            return;
+        };
+        let tower = chunk(&assets, &biomes, true);
+        let mut sampler = sampler(assets, biomes, &dir, &save, Box::new(Unasked));
+        let grid = |x: i32, z: i32| ((x - 4, z - 8), Some(tower.clone()));
+        let mut records = (0..4)
+            .flat_map(|z| (0..4).map(move |x| (x, z)))
+            .map(|(x, z)| grid(x, z))
+            .collect::<Vec<_>>();
+        let last = records.pop().unwrap();
+        save.write_records("region", records, false).unwrap();
+        save.flush().unwrap();
+        assert!(!sampler.skip_backdrop(-64, -128, 4));
+        save.write_records("region", vec![last], false).unwrap();
+        save.flush().unwrap();
+        assert!(sampler.skip_backdrop(-64, -128, 4));
+        assert!(sampler.cache.is_empty());
+        let (tile, mask, saved) = sampler.grid_with_detail(-64, -128, 1, 16);
+        assert!(saved);
+        assert_eq!(mask, [u64::MAX; 4]);
+        assert_eq!(tile[5 * 16 + 3].surface.unwrap().height, 200);
+        save.clear_chunks(&[(-4, -8)]).unwrap();
+        save.flush().unwrap();
+        assert!(!sampler.skip_backdrop(-64, -128, 4));
+        drop(sampler);
+        drop(save);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_warm_fine_tile_reuses_decoration_but_never_over_a_saved_edit() {
         let Some((assets, biomes, dir, save, chunk)) = fixture("warm-grid") else {
             return;
@@ -867,6 +924,40 @@ mod tests {
         assert_eq!(calls, 1);
         assert!(disk.get(5, -1).is_none() && disk.get(6, -1).is_none());
         drop(disk);
+        drop(sampler);
+        drop(save);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn overlapping_batches_keep_visible_decoration_until_a_real_edit() {
+        let Some((assets, biomes, dir, save, chunk)) = fixture("repeat-neighbour") else {
+            return;
+        };
+        let tower = chunk(&assets, &biomes, true);
+        let mut sampler = sampler(assets, biomes, &dir, &save, Box::new(Empty(vec![(0, 0)])));
+        let seen = std::array::from_fn(|_| {
+            crate::lod::Column::from_surface(Some(crate::lod::Surface {
+                height: 72,
+                state: horizon_world::registry::BlockStateId(1),
+                water: None,
+                biome: 0,
+            }))
+        });
+        sampler.generated.put(0, 0, &seen);
+        sampler.request_detail(&[(1, 0)], [80, 0]);
+        let returned = sampler.drain_details();
+        assert_eq!(returned.len(), 2);
+        assert_eq!(returned[0].0, (0, 0));
+        assert_eq!(returned[0].1.as_ref(), &seen);
+        assert_eq!(sampler.generated.get(0, 0).unwrap().as_ref(), &seen);
+        assert!(sampler.generated.get(1, 0).unwrap()[0].surface.is_none());
+        sampler.inner = Box::new(Empty(vec![(0, 0)]));
+        save.write_records("region", vec![((0, 0), Some(tower))], false)
+            .unwrap();
+        let saved = sampler.drain_details();
+        assert_eq!(saved[0].1[5 * 16 + 3].surface.unwrap().height, 200);
+        save.flush().unwrap();
         drop(sampler);
         drop(save);
         let _ = fs::remove_dir_all(&dir);

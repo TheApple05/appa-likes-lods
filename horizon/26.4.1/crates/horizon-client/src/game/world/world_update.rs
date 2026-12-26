@@ -261,6 +261,8 @@ impl Game<'_> {
             lod.set_looks(self.streaming.looks, self.streaming.nether_shading);
             lod.set_shader_pack(self.streaming.shader_pack);
             lod.set_smooth_lighting(self.streaming.smooth_lighting);
+            lod.set_biome_blend(self.streaming.biome_blend);
+            lod.set_leaf_faces(self.streaming.cutout_leaves, self.streaming.leaf_culling);
             self.lod = Some(lod);
             let resident: Vec<_> = self.world.chunks.keys().copied().collect();
             self.lod_observe_later(resident);
@@ -768,15 +770,13 @@ impl Game<'_> {
         };
         self.view_arriving = view_arriving;
         let arriving = view_arriving || self.remote_backlog_delays_frame();
-        // Which far tiles a zoom magnifies (`lod::ZoomAim`), read before
-        // `self.renderer.as_mut()` below borrows self mutably for the rest of
-        // this function. Cheap: trigonometry on one angle, or None when the
-        // view is not zoomed.
-        let lod_aim = self
-            .player
-            .as_ref()
-            .map(|p| [p.position.x, p.position.y, p.position.z])
-            .and_then(|camera| self.lod_aim(camera));
+        let (lod_yaw, lod_aim) = match (&self.player, &self.renderer, &self.lod) {
+            (Some(p), Some(r), Some(_)) => self.lod_aim(
+                [p.position.x, p.position.y, p.position.z],
+                [r.config.width, r.config.height],
+            ),
+            _ => (self.yaw, None),
+        };
         if let Some(renderer) = self.renderer.as_mut() {
             let g = &self.settings.horizon;
             let budgeted = g.chunk_updates > 0 || g.upload_budget_kib > 0;
@@ -886,7 +886,7 @@ impl Game<'_> {
                 lod.set_near_loading(self.streaming.terrain_loading());
                 lod.set_reduced_detail(far_reduced);
                 lod.prioritize_view(
-                    self.yaw,
+                    lod_yaw,
                     self.settings.fov as f32,
                     lod_aim,
                     [renderer.config.width, renderer.config.height],

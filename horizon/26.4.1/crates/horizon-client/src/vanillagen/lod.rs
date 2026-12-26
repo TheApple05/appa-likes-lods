@@ -3,28 +3,31 @@ use super::*;
 use crate::{
     fast_hash::{FxHashMap, FxHashSet},
     lod::{Column, Span, Surface},
-    streaming::LodDetail,
+    streaming::{DetailFootprint, LodDetail},
 };
 use horizon_world::{
     heightmap::HeightmapState,
     registry::BlockStateId,
     worldgen::{
-        decoration_order::vanilla_order,
+        decoration_order::{DecorationOrder, vanilla_order},
         generator::{GenBlockStates, GeneratorError, LodColumn},
     },
 };
 use std::{
     collections::VecDeque,
     sync::{
-        Condvar, Mutex,
+        Condvar, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
     thread,
 };
 
+mod area;
+mod group;
 mod halo;
 mod islands;
 mod vegetation;
+use area::Area;
 use halo::Halo;
 use islands::EndIslands;
 use vegetation::Vegetation;
@@ -42,8 +45,56 @@ const BATCH: i32 = 8;
 fn batch_origin((x, z): (i32, i32)) -> (i32, i32) {
     (x.div_euclid(BATCH) * BATCH, z.div_euclid(BATCH) * BATCH)
 }
+/// Relative feature order changes which trees can grow into their neighbours.
+/// Share the same player-centred ranks between batches. Build these lazily on
+/// a decoration worker, never while holding the request mutex.
+struct FeatureView {
+    center: (i32, i32),
+    radius: i32,
+    order: OnceLock<DecorationOrder>,
+}
+
+fn feature_centers(area: Area, view: Option<&FeatureView>) -> Vec<(i32, i32)> {
+    let origin = area.origin;
+    // Include the preceding row towards the viewer even when the queue
+    // cannot join the next batch. An earlier tree outside the target can
+    // block a later one. Grouping must not decide if the row exists.
+    let axis = |first: i32, size: i32, eye: Option<i32>| {
+        let last = first + size;
+        (first - 1 - i32::from(eye.is_some_and(|p| p < first)))
+            ..=(last + i32::from(eye.is_some_and(|p| p >= last)))
+    };
+    let xs = axis(origin.0, area.width, view.map(|v| v.center.0));
+    let zs = axis(origin.1, area.depth, view.map(|v| v.center.1));
+    if let Some(view) = view {
+        let order = view.order.get_or_init(|| {
+            let mut order = DecorationOrder::default();
+            order.reassign(view.center, view.radius, |_, _| false);
+            order
+        });
+        let mut jobs = Vec::with_capacity(xs.size_hint().0 * zs.size_hint().0);
+        for x in xs.clone() {
+            for z in zs.clone() {
+                jobs.push((order.rank(x, z).unwrap_or(u64::MAX), (x, z)));
+            }
+        }
+        jobs.sort_unstable();
+        return jobs.into_iter().map(|(_, key)| key).collect();
+    }
+    debug_assert_eq!(area.width, area.depth);
+    let size = area.width;
+    let center = (origin.0 + size / 2, origin.1 + size / 2);
+    vanilla_order(center, size / 2)
+        .into_iter()
+        .filter(|&(x, z)| xs.contains(&x) && zs.contains(&z))
+        .collect()
+}
+
 #[derive(Default)]
 struct Requests {
+    view: Option<Arc<FeatureView>>,
+    group: Option<Arc<group::Group>>,
+    footprint: Option<DetailFootprint>,
     chunks: Vec<(i32, i32)>,
     center: [i32; 2],
     /// The batches the decoration threads are working on.
@@ -54,6 +105,34 @@ struct Requests {
     waiting: bool,
 }
 impl Requests {
+    fn view_for(&mut self, origin: (i32, i32)) -> Option<Arc<FeatureView>> {
+        let [x, z] = self.center.map(|block| block.div_euclid(16));
+        let needed = |first: i32, camera: i32| {
+            (first - 1)
+                .abs_diff(camera)
+                .max((first + BATCH).abs_diff(camera))
+        };
+        let radius = needed(origin.0, x).max(needed(origin.1, z));
+        // Outside the range of actual near chunks do not allocate a ticket
+        // map proportional to the square of the far distance.
+        if radius > crate::options_file::MAX_RENDER_DISTANCE as u32 {
+            return None;
+        }
+        if self
+            .view
+            .as_ref()
+            .is_none_or(|v| v.center != (x, z) || (v.radius as u32) < radius)
+        {
+            self.view = Some(Arc::new(FeatureView {
+                center: (x, z),
+                radius: (radius.next_power_of_two() as i32)
+                    .min(crate::options_file::MAX_RENDER_DISTANCE),
+                order: OnceLock::new(),
+            }));
+        }
+        self.view.clone()
+    }
+
     fn start(&mut self, origin: (i32, i32)) -> Arc<AtomicBool> {
         let cancelled = Arc::new(AtomicBool::new(false));
         self.chunks.retain(|&key| batch_origin(key) != origin);
@@ -78,10 +157,15 @@ impl Requests {
             .abs_diff(self.center[0])
             .max(center[1].abs_diff(self.center[1]));
         if moved >= (2 * BATCH * 16) as u32 {
+            // A joined job is still useful if any of its batches remains in demand.
+            let needed: FxHashSet<_> = chunks
+                .iter()
+                .filter_map(|&key| self.current.get(&batch_origin(key)).map(Arc::as_ptr))
+                .collect();
             for (&origin, cancel) in &self.current {
                 let mid = (origin.0 + BATCH / 2, origin.1 + BATCH / 2);
                 if distance(mid, center) > distance(mid, self.center)
-                    && !chunks.iter().any(|&key| batch_origin(key) == origin)
+                    && !needed.contains(&Arc::as_ptr(cancel))
                 {
                     cancel.store(true, Ordering::Relaxed);
                 }
@@ -172,6 +256,7 @@ fn distance((x, z): (i32, i32), center: [i32; 2]) -> i64 {
     dx * dx + dz * dz
 }
 struct Builder {
+    footprint: Option<DetailFootprint>,
     shared: Arc<Shared>,
     threads: Vec<thread::JoinHandle<()>>,
 }
@@ -184,14 +269,19 @@ impl Builder {
         // time while the far trees and structures came in).
         let count = horizon_threads::worker_count().div_ceil(3).clamp(1, 12);
         let threads = (0..count)
-            .map(|_| Self::spawn(terrain.clone(), shared.clone(), background))
+            .map(|_| Self::spawn(terrain.clone(), shared.clone(), background, count))
             .collect();
-        Self { shared, threads }
+        Self {
+            shared,
+            threads,
+            footprint: None,
+        }
     }
     fn spawn(
         terrain: Arc<VanillaTerrain>,
         worker: Arc<Shared>,
         background: bool,
+        threads: usize,
     ) -> thread::JoinHandle<()> {
         horizon_guest_stack::builder()
             .name("Far decoration".into())
@@ -222,50 +312,78 @@ impl Builder {
                 };
                 let mut state = generator.worker();
                 loop {
-                    let (key, cancel, halo) = {
+                    let shaper = generator.chunk_shaper().map(|s| &**s);
+                    let (area, cancel, halo) = {
                         let mut requests = worker.requests.lock().unwrap();
-                        while requests.chunks.is_empty() && !worker.stop.load(Ordering::Relaxed) {
+                        while requests.group.is_none()
+                            && requests.chunks.is_empty()
+                            && !worker.stop.load(Ordering::Relaxed)
+                        {
                             requests = worker.wake.wait(requests).unwrap();
                         }
                         if worker.stop.load(Ordering::Relaxed) {
                             break;
                         }
-                        let key = requests.chunks[0];
-                        let origin = batch_origin(key);
-                        let cancel = requests.start(origin);
-                        let halo = worker.halo.for_batch(
-                            origin,
+                        if shaper.is_none()
+                            && let Some(group) =
+                                requests.cooperate(&generator, threads, &worker.halo)
+                        {
+                            drop(requests);
+                            worker.wake.notify_all();
+                            if let Err(error) = group.run(|chunk| {
+                                let pos = chunk.position();
+                                let cols = columns(chunk, &terrain.biome_map, &terrain.dimension);
+                                worker.complete(((pos.x, pos.z), cols), &group.cancel);
+                            }) {
+                                log::warn!(
+                                    "Horizon: far decoration failed near {:?}: {error}",
+                                    group.origins[0]
+                                );
+                                worker.stop();
+                                break;
+                            }
+                            worker.requests.lock().unwrap().retire(&group);
+                            continue;
+                        }
+                        let (area, cancel, view) = requests.claim(threads, shaper.is_none());
+                        let mut halo = worker.halo.for_batch(
+                            area.origin,
+                            view,
                             requests
                                 .current
                                 .keys()
                                 .copied()
+                                .filter(|&key| !area.contains(key))
                                 .chain(requests.chunks.iter().copied().map(batch_origin)),
                         );
-                        (origin, cancel, halo)
+                        if halo.view().is_some() && shaper.is_none() {
+                            halo.footprint = requests.footprint.clone();
+                        }
+                        if requests.chunks.is_empty() {
+                            requests.footprint = None;
+                        }
+                        (area, cancel, halo)
                     };
-                    let shaper = generator.chunk_shaper().map(|s| &**s);
-                    let result = decorated_batch(
-                        &mut state,
-                        key,
-                        BATCH,
-                        shaper,
-                        Some(&halo),
-                        &cancel,
-                        |chunk| {
+                    let result =
+                        decorate_area(&mut state, area, shaper, Some(&halo), &cancel, |chunk| {
                             let pos = chunk.position();
                             let key = (pos.x, pos.z);
                             let columns = columns(chunk, &terrain.biome_map, &terrain.dimension);
                             worker.complete((key, columns), &cancel);
-                        },
-                    );
-                    worker.requests.lock().unwrap().current.remove(&key);
+                        });
+                    {
+                        let mut requests = worker.requests.lock().unwrap();
+                        for origin in area.origins() {
+                            requests.current.remove(&origin);
+                        }
+                    }
                     match result {
                         Ok(_) => {}
                         Err(error) => {
                             log::warn!(
                                 "Horizon: far decoration failed at {} {}: {error}",
-                                key.0,
-                                key.1
+                                area.origin.0,
+                                area.origin.1
                             );
                             worker.stop();
                             break;
@@ -275,11 +393,17 @@ impl Builder {
             })
             .expect("far decoration worker")
     }
-    fn request(&self, chunks: &[(i32, i32)], center: [i32; 2]) {
+    fn request(&mut self, chunks: &[(i32, i32)], center: [i32; 2]) {
         if self.shared.stop.load(Ordering::Relaxed) {
             return;
         }
-        self.shared.requests.lock().unwrap().ask(chunks, center);
+        let mut requests = self.shared.requests.lock().unwrap();
+        requests.ask(chunks, center);
+        requests.footprint = self
+            .footprint
+            .take()
+            .filter(|_| !requests.chunks.is_empty());
+        drop(requests);
         self.shared.wake.notify_all();
     }
 }
@@ -297,10 +421,9 @@ impl Drop for Builder {
 /// These proto chunks never enter World, lighting or normal save queues. A level's chunk shaper
 /// goes over each chunk as the real ones get it: on the terrain before decoration reads it, and
 /// again before the chunk is drawn, over what features wrote.
-fn decorated_batch(
+fn decorate_area(
     worker: &mut GeneratorWorker,
-    origin: (i32, i32),
-    size: i32,
+    area: Area,
     shaper: Option<&dyn horizon_core::chunk_shape::ChunkShaper>,
     halo: Option<&Halo>,
     stop: &AtomicBool,
@@ -309,12 +432,13 @@ fn decorated_batch(
     // Each region starts afresh; flags from a previous speculative structure
     // placement must not suppress blocks in this region.
     worker.forget_structure_starts();
-    let halo = halo.filter(|_| shaper.is_none() && size == BATCH);
+    let origin = area.origin;
+    let halo = halo.filter(|_| shaper.is_none() && area.width >= BATCH);
     let mut chunks = FxHashMap::default();
     // Preserve the original order for shapers and individual requests.
     if halo.is_none() {
-        for dx in -2..size + 2 {
-            for dz in -2..size + 2 {
+        for dx in -2..area.width + 2 {
+            for dz in -2..area.depth + 2 {
                 if stop.load(Ordering::Relaxed) {
                     return Ok(FxHashMap::default());
                 }
@@ -327,16 +451,21 @@ fn decorated_batch(
             }
         }
     }
-    let mut remaining: FxHashMap<_, u8> = (0..size)
-        .flat_map(|x| (0..size).map(move |z| ((origin.0 + x, origin.1 + z), 9)))
-        .collect();
-    let center = (origin.0 + size / 2, origin.1 + size / 2);
-    for (x, z) in vanilla_order(center, size / 2)
-        .into_iter()
-        .filter(|&(x, z)| {
-            x >= origin.0 - 1 && x <= origin.0 + size && z >= origin.1 - 1 && z <= origin.1 + size
-        })
-    {
+    let mut jobs = feature_centers(area, halo.and_then(Halo::view));
+    let extent = halo.and_then(|s| s.footprint.as_deref());
+    let wanted = |key| area.contains(key) && extent.is_none_or(|has| has(key));
+    if extent.is_some() {
+        area.retain_features(&mut jobs, &wanted);
+    }
+    let mut remaining = FxHashMap::<_, u8>::default();
+    for &(x, z) in &jobs {
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                *remaining.entry((x + dx, z + dz)).or_default() += 1;
+            }
+        }
+    }
+    for (x, z) in jobs {
         if stop.load(Ordering::Relaxed) {
             return Ok(FxHashMap::default());
         }
@@ -373,11 +502,18 @@ fn decorated_batch(
                 if let Some(left) = remaining.get_mut(&key) {
                     *left -= 1;
                     if *left == 0 {
-                        let chunk = chunks.get_mut(&key).expect("generated target");
-                        if let Some(shaper) = shaper {
-                            chunk.shape(shaper);
+                        if wanted(key) {
+                            let chunk = chunks.get_mut(&key).expect("generated target");
+                            if let Some(shaper) = shaper {
+                                chunk.shape(shaper);
+                            }
+                            emit(chunk);
                         }
-                        emit(chunk);
+                        // A joined batch lives longer than a single square.
+                        // Free raw chunks as soon as their last writer leaves.
+                        if area.joined() || extent.is_some() {
+                            chunks.remove(&key);
+                        }
                     }
                 }
             }
@@ -388,6 +524,19 @@ fn decorated_batch(
         "incomplete far decoration halo"
     );
     Ok(chunks)
+}
+
+#[cfg(test)]
+fn decorated_batch(
+    worker: &mut GeneratorWorker,
+    origin: (i32, i32),
+    size: i32,
+    shaper: Option<&dyn horizon_core::chunk_shape::ChunkShaper>,
+    halo: Option<&Halo>,
+    stop: &AtomicBool,
+    emit: impl FnMut(&ProtoChunk),
+) -> Result<FxHashMap<(i32, i32), ProtoChunk>, GeneratorError> {
+    decorate_area(worker, Area::square(origin, size), shaper, halo, stop, emit)
 }
 
 #[cfg(test)]
@@ -802,6 +951,11 @@ impl LodSampler for VanillaLodSampler {
     fn set_approximate(&mut self, approximate: bool) {
         self.approximate = approximate;
     }
+    fn set_detail_footprint(&mut self, view: DetailFootprint) {
+        if let Some(builder) = &mut self.builder {
+            builder.footprint = Some(view);
+        }
+    }
     fn request_detail(&mut self, chunks: &[(i32, i32)], center: [i32; 2]) {
         let mut missing = Vec::new();
         for &key in chunks {
@@ -811,7 +965,7 @@ impl LodSampler for VanillaLodSampler {
                 missing.push(key);
             }
         }
-        if let Some(builder) = &self.builder {
+        if let Some(builder) = &mut self.builder {
             builder.request(&missing, center);
         }
     }
@@ -1098,6 +1252,65 @@ mod tests {
         assert!(ready.try_recv().is_err());
     }
 
+    #[test]
+    fn far_features_follow_the_near_view_across_batch_boundaries() {
+        let mut requests = Requests::default();
+        for (center, origin) in [((35, 53), (48, 64)), ((-36, -54), (-56, -72))] {
+            requests.ask(&[origin], [center.0 * 16 + 15, center.1 * 16 + 9]);
+            let view = requests.view_for(origin).unwrap();
+            let expected = |(ax, az): (i32, i32)| {
+                vanilla_order(center, 32)
+                    .into_iter()
+                    .filter(|&(x, z)| {
+                        // All nine writers plus one preceding row per
+                        // axis. Also test a batch to the left of the camera.
+                        let axis = |v: i32, lo: i32, c: i32| {
+                            (lo - 1..=lo + BATCH).contains(&v)
+                                || (c < lo && v == lo - 2)
+                                || (c >= lo + BATCH && v == lo + BATCH + 1)
+                        };
+                        axis(x, ax, center.0) && axis(z, az, center.1)
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let adjacent = (origin.0 + BATCH, origin.1);
+            let other = requests.view_for(adjacent).unwrap();
+            assert!(Arc::ptr_eq(&view, &other));
+            assert!(view.order.get().is_none());
+            assert_eq!(expected(origin).len(), 121);
+            // Rearranging the same requests must keep all common
+            // feature centers in the same order, including the inner rim.
+            let joined = Area {
+                origin,
+                width: 2 * BATCH,
+                depth: BATCH,
+            };
+            let combined = feature_centers(joined, Some(&view));
+            let separate = expected(origin);
+            let common = combined
+                .into_iter()
+                .filter(|p| separate.contains(p))
+                .collect::<Vec<_>>();
+            assert_eq!(common, separate);
+            let local = feature_centers(Area::square(origin, BATCH), None);
+            let center_only = separate
+                .into_iter()
+                .filter(|p| local.contains(p))
+                .collect::<Vec<_>>();
+            assert_eq!(center_only.len(), local.len());
+            assert_ne!(center_only, local);
+            requests.ask(&[(4096, -8192)], [65536, -131072]);
+            assert!(requests.view_for(origin).is_none());
+            // An in-flight batch keeps the order it started with.
+            for key in [origin, adjacent] {
+                assert_eq!(
+                    feature_centers(Area::square(key, BATCH), Some(&view)),
+                    expected(key)
+                );
+            }
+        }
+    }
+
     /// The far decoration threads build what the latest request asks for:
     /// the columns an earlier one asked for, left behind since, are not built.
     #[test]
@@ -1380,7 +1593,7 @@ mod tests {
         let mut emitted = FxHashMap::default();
         let halo = Halo::default();
         let east = (key.0 + BATCH, key.1);
-        let first_batch = halo.for_batch(key, std::iter::once(east));
+        let first_batch = halo.for_batch(key, None, std::iter::once(east));
         let region = decorated_batch(
             &mut worker,
             key,
@@ -1417,7 +1630,7 @@ mod tests {
         drop(region);
         // A different worker picks up the batch to the east. Decorations
         // from the first batch must not be present in its terrain inputs.
-        let last_batch = halo.for_batch(east, std::iter::empty());
+        let last_batch = halo.for_batch(east, None, std::iter::empty());
         let mut other = terrain.generator.worker();
         let mut reused = FxHashMap::default();
         decorated_batch(
@@ -1453,6 +1666,45 @@ mod tests {
             },
         )?;
         assert!(reused.is_empty());
+        // The common border must see all nine writes before either
+        // final chunk is released. Count actual terrain builds without
+        // relying on cached protos from the square runs above.
+        group::compare(&terrain)?;
+        let mut pair = Requests::default();
+        pair.ask(&[(48, 64), (56, 64)], [560, 860]);
+        let (area, cancel, view) = pair.claim(1, true);
+        let joint = Halo::default().for_batch(area.origin, view.clone(), std::iter::empty());
+        let mut combined = terrain.generator.worker();
+        let mut outputs = FxHashSet::default();
+        let retain = |p: (i32, i32)| [(48, 64), (48, 65), (49, 64), (54, 65)].contains(&p);
+        let mut expected = FxHashMap::default();
+        let left = decorate_area(&mut combined, area, None, Some(&joint), &cancel, |chunk| {
+            let pos = chunk.position();
+            assert!(area.contains((pos.x, pos.z)));
+            assert!(outputs.insert((pos.x, pos.z)));
+            if retain((pos.x, pos.z)) {
+                expected.insert(
+                    (pos.x, pos.z),
+                    columns(chunk, &terrain.biome_map, "minecraft:overworld"),
+                );
+            }
+        })?;
+        assert!(left.is_empty());
+        assert_eq!(outputs.len(), (2 * BATCH * BATCH) as usize);
+        assert!(combined.stage_timings().chunks < 2 * (BATCH + 4).pow(2) as u64);
+        let mut trimmed = Halo::default().for_batch(area.origin, view, std::iter::empty());
+        trimmed.footprint = Some(Arc::new(retain));
+        let mut scoped = terrain.generator.worker();
+        assert_eq!(expected.len(), 4);
+        let left = decorate_area(&mut scoped, area, None, Some(&trimmed), &cancel, |chunk| {
+            let pos = chunk.position();
+            assert_eq!(
+                expected.remove(&(pos.x, pos.z)).unwrap(),
+                columns(chunk, &terrain.biome_map, "minecraft:overworld")
+            );
+        })?;
+        assert!(expected.is_empty() && left.is_empty());
+        assert!(scoped.stage_timings().chunks < combined.stage_timings().chunks);
         assert_eq!(batch_origin((-1, -BATCH - 1)), (-BATCH, -2 * BATCH));
         let stop = AtomicBool::new(true);
         assert!(decorated_region(&mut terrain.generator.worker(), key, &stop)?.is_none());

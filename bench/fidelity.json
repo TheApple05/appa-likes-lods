@@ -1,0 +1,82 @@
+[
+  {
+    "name": "summit",
+    "from": [
+      560,
+      280,
+      860
+    ],
+    "to": [
+      752,
+      280,
+      860
+    ],
+    "yaw": -90,
+    "pitch": 12,
+    "fov": 70
+  },
+  {
+    "name": "canopy-facing-northwest",
+    "from": [
+      584,
+      239,
+      840
+    ],
+    "to": [
+      583,
+      239,
+      839
+    ],
+    "yaw": 137,
+    "pitch": 24,
+    "fov": 70
+  },
+  {
+    "name": "coast-at-water-level",
+    "from": [
+      -488,
+      82,
+      40
+    ],
+    "to": [
+      -487,
+      82,
+      40
+    ],
+    "yaw": -65,
+    "pitch": 5,
+    "fov": 70
+  },
+  {
+    "name": "ocean-to-beach",
+    "from": [
+      -504,
+      135,
+      72
+    ],
+    "to": [
+      -503,
+      135,
+      73
+    ],
+    "yaw": -35,
+    "pitch": 16,
+    "fov": 70
+  },
+  {
+    "name": "river-below-woods",
+    "from": [
+      -536,
+      143,
+      56
+    ],
+    "to": [
+      -537,
+      143,
+      57
+    ],
+    "yaw": 36,
+    "pitch": 14,
+    "fov": 70
+  }
+]

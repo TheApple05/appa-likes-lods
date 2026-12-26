@@ -660,7 +660,10 @@ void hz_far_corner(uvec3 hz_lo, uvec3 hz_hi, uint hz_k, out uvec3 hz_p, out uint
     } else if (hz_axis == 2u) {\n        \
         hz_pos = vec3(hz_plane, hz_fv, hz_fu);\n    \
     }\n    \
-    uvec2 hz_fuv = uvec2(vec2(hz_fu - hz_u0, ceil(hz_v1) - hz_fv) * 32.0 + vec2(0.5));\n    \
+    bool hz_mirror = (hz_hi.z & 0x02000000u) != 0u;\n    \
+    float hz_tex_u = hz_mirror && hz_axis != 0u ? hz_u1 - hz_fu : hz_fu - hz_u0;\n    \
+    float hz_tex_v = hz_mirror && hz_axis == 0u ? hz_fv - hz_v0 : ceil(hz_v1) - hz_fv;\n    \
+    uvec2 hz_fuv = uvec2(vec2(hz_tex_u, hz_tex_v) * 32.0 + vec2(0.5));\n    \
     hz_p = floatBitsToUint(hz_pos);\n    \
     hz_uv = hz_fuv.x | (hz_fuv.y << 16u);\n\
 }\n\
@@ -1033,6 +1036,45 @@ mod tests {
         });
         let words = packed::pack_quad(&vertices, packed::UNKNOWN_TINT).unwrap();
         check_corners(vertices, words, false);
+    }
+
+    #[test]
+    fn far_integer_and_snow_faces_keep_both_windings_on_gpu() {
+        use crate::lod::packed;
+        use crate::mesher::TerrainVertex;
+
+        // An asymmetric rectangle catches swapped U and V. Distinct
+        // color bytes check that the two packed lanes stay independent.
+        let colors = [0x9dff_8501, 0x9dcc_6a01, 0x9d99_5001, 0x9d66_3500];
+        for axis in 0..3 {
+            for reverse in [false, true] {
+                let mut vertices = std::array::from_fn(|i| {
+                    let right = (i == 1 || i == 2) != (axis == 2);
+                    let u = if right { -13. } else { -32. };
+                    let v = if i < 2 { -1. } else { -6. };
+                    let p = match axis {
+                        0 => [u, if reverse { -0.625 } else { -42. }, v],
+                        1 => [u, v, -3.],
+                        _ => [31., v, u],
+                    };
+                    TerrainVertex::tiled(p, [u + 32., -1. - v], 0x8013, colors[i], 0xbcf0)
+                });
+                if reverse {
+                    vertices.reverse();
+                }
+                check_corners(vertices, packed::pack(&vertices).unwrap(), true);
+                for v in &mut vertices {
+                    if axis == 0 {
+                        v.uv[1] = 5 * 32 - v.uv[1];
+                    } else {
+                        v.uv[0] = 19 * 32 - v.uv[0];
+                    }
+                }
+                let record = packed::pack(&vertices).unwrap();
+                assert_ne!(record[5] & (1 << 25), 0);
+                check_corners(vertices, record, true);
+            }
+        }
     }
 
     #[test]

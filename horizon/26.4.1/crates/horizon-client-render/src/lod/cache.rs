@@ -89,6 +89,7 @@ struct Entry {
 
 struct Region {
     file: File,
+    read_only: bool,
     index: FxHashMap<Pos, Entry>,
     live: u64,
 }
@@ -121,6 +122,11 @@ impl Shard {
         let Some((pos, Some(region))) = self.open.pop_back() else {
             return;
         };
+        // A read-only scan may have ignored an incomplete tail. A later
+        // writer must reopen and repair it before extending the file.
+        if region.read_only {
+            return;
+        }
         let Ok(meta) = region.file.metadata() else {
             return;
         };
@@ -208,6 +214,11 @@ impl Records {
         let mut shard = self.regions[slot].lock().ok()?;
         let found = shard.open.iter().position(|(at, _)| *at == pos);
         let mut region = found.and_then(|index| shard.open.remove(index)?.1);
+        if create && region.as_ref().is_some_and(|r| r.read_only) {
+            // Recheck permissions under the file lock. No write or repair
+            // is attempted through a read-only handle.
+            region = None;
+        }
         if region.is_none() && (found.is_none() || create) {
             let closed = shard
                 .closed
@@ -327,19 +338,41 @@ impl Region {
         if create && let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut file = OpenOptions::new()
+        let (mut file, read_only) = match OpenOptions::new()
             .read(true)
             .write(true)
             .create(create)
             .truncate(false)
-            .open(path)?;
-        file.try_lock()?;
-        // A crash before the atomic replace leaves the committed file and
-        // an incomplete sibling. Only its original owner can compact this
-        // region, so holding the main lock makes cleanup safe.
-        Self::discard_scratch(path);
+            .open(path)
+        {
+            Ok(file) => {
+                file.try_lock()?;
+                (file, false)
+            }
+            Err(e)
+                if !create
+                    && matches!(
+                        e.kind(),
+                        io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem
+                    ) =>
+            {
+                let file = File::open(path)?;
+                file.try_lock_shared()?;
+                (file, true)
+            }
+            Err(e) => return Err(e),
+        };
         let mut header = [0; HEADER as usize];
         let meta = file.metadata()?;
+        let read_only = read_only || meta.permissions().readonly();
+        if read_only {
+            if create {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+        } else {
+            // Only the exclusive writer may clean up an interrupted compaction.
+            Self::discard_scratch(path);
+        }
         let size = meta.len();
         if size != 0 {
             let len = size.min(HEADER) as usize;
@@ -364,6 +397,7 @@ impl Region {
         {
             return Ok(Self {
                 file,
+                read_only,
                 index: index.index,
                 live: index.live,
             });
@@ -395,11 +429,16 @@ impl Region {
             scan.seek_relative(i64::from(len))?;
             at = offset + u64::from(len);
         }
-        if at != size {
+        if at != size && !read_only {
             file.set_len(at)?;
         }
         let live = index.values().map(|e| RECORD + u64::from(e.len)).sum();
-        Ok(Self { file, index, live })
+        Ok(Self {
+            file,
+            read_only,
+            index,
+            live,
+        })
     }
 
     fn empty(mut file: File, key: u64) -> io::Result<Self> {
@@ -412,6 +451,7 @@ impl Region {
         file.write_all(&header)?;
         Ok(Self {
             file,
+            read_only: false,
             index: FxHashMap::default(),
             live: 0,
         })
@@ -470,6 +510,52 @@ impl Region {
         }
     }
 
+    /// Check the file on disk before the atomic replacement. Read in file
+    /// order and reuse one scratch buffer. Never inflate on the shard lock.
+    fn publish_compaction(&mut self, temp: &Path, path: &Path, key: u64) -> io::Result<()> {
+        self.file.sync_all()?;
+        if self.file.metadata()?.len() != HEADER + self.live {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        self.file.rewind()?;
+        let mut scan = BufReader::with_capacity(32 << 10, &mut self.file);
+        let mut header = [0; HEADER as usize];
+        scan.read_exact(&mut header)?;
+        if &header[..4] != MAGIC
+            || header[4..8] != FORMAT.to_le_bytes()
+            || header[8..] != key.to_le_bytes()
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        let mut offset = HEADER;
+        let mut record = [0; RECORD as usize];
+        let mut bytes = Vec::new();
+        for _ in 0..self.index.len() {
+            scan.read_exact(&mut record)?;
+            let field = |at: usize| u32::from_le_bytes(record[at..at + 4].try_into().unwrap());
+            let pos = (field(0) as i32, field(4) as i32);
+            let length = field(12);
+            let expected = Entry {
+                offset: offset + RECORD,
+                len: length,
+                revision: field(8),
+            };
+            if self.index.get(&pos) != Some(&expected) || length as usize > record::MAX_RECORD {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            bytes.resize(length as usize, 0);
+            scan.read_exact(&mut bytes)?;
+            if record::checked_body(&record[..12], &bytes).is_none() {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            offset = expected.offset + u64::from(length);
+        }
+        if offset != HEADER + self.live {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        fs::rename(temp, path)
+    }
+
     fn compact(&mut self, path: &Path, key: u64) -> io::Result<()> {
         // A single replace is the commit point. Never truncate the only good
         // copy while rewriting, and never include sidecars in the index.
@@ -494,8 +580,7 @@ impl Region {
             for (at, entry) in entries {
                 new.append(at, entry.revision, &self.read(entry)?)?;
             }
-            new.file.sync_all()?;
-            fs::rename(&temp, path)?;
+            new.publish_compaction(&temp, path, key)?;
             Ok(new)
         };
         match replace() {
@@ -834,6 +919,50 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
     #[test]
+    fn a_short_write_on_a_full_disk_cannot_hide_subsequent_records() {
+        let dir = std::env::temp_dir().join(format!("horizon-lod-full-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let cache = DiskCache::new(dir.clone(), 17);
+        cache.put(-4, 5, &columns(1));
+        let records = cache.0.as_ref().unwrap();
+        let path = records.path((-1, 0));
+        let before = fs::metadata(&path).unwrap().len();
+        // Simulate the actual on-disk prefix, followed by ENOSPC under
+        // the writer lock. Do not fill the volume running the game.
+        let at = (-3, 5);
+        let identity = identity(at.0, at.1, 0);
+        let body = record::pack(&identity, &columns(2), flate2::Compression::default()).unwrap();
+        let partial: Option<()> = records.region(at.0, at.1, true, |region| {
+            records.cold.mark(at);
+            region.file.seek(SeekFrom::End(0))?;
+            region.file.write_all(&identity)?;
+            region.file.write_all(&(body.len() as u32).to_le_bytes())?;
+            region.file.write_all(&body[..body.len() - 1])?;
+            Err(io::ErrorKind::StorageFull.into())
+        });
+        assert!(partial.is_none());
+        assert_eq!(
+            fs::metadata(&path).unwrap().len(),
+            before + RECORD + body.len() as u64 - 1
+        );
+        // A new append must first repair the failed one, even in this
+        // process. Reopen independently to catch a stale in-memory index.
+        cache.put(-2, 5, &columns(3));
+        drop(cache);
+        let cache = DiskCache::new(dir.clone(), 17);
+        assert_eq!(*cache.get(-4, 5).unwrap(), columns(1));
+        assert!(cache.get(-3, 5).is_none());
+        assert_eq!(*cache.get(-2, 5).unwrap(), columns(3));
+        cache.put(-3, 5, &columns(2));
+        drop(cache);
+        let cache = DiskCache::new(dir.clone(), 17);
+        assert_eq!(*cache.get(-3, 5).unwrap(), columns(2));
+        assert_eq!(*cache.get(-2, 5).unwrap(), columns(3));
+        drop(cache);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn chunks_survive_reopening_and_a_torn_last_record() {
         let dir = std::env::temp_dir().join(format!("horizon-lod-cache-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -909,6 +1038,85 @@ mod tests {
             b"neighbour"
         );
         drop(cache);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn read_only_cache_can_supply_complete_records_but_never_repairs_a_tail() {
+        let dir = std::env::temp_dir().join(format!("horizon-lod-locked-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("r.0.0.hlod");
+        let open = || SummaryCache::new(dir.clone(), 19);
+        open().write(2, 3, 1, b"available");
+        let mut bytes = fs::read(&path).unwrap();
+        bytes.extend_from_slice(b"torn tail");
+        fs::write(&path, &bytes).unwrap();
+        let original = fs::metadata(&path).unwrap().permissions();
+        let mut locked = original.clone();
+        locked.set_readonly(true);
+        fs::set_permissions(&path, locked).unwrap();
+        let cache = open();
+        let read = cache.read(2, 3, 1, |b| Some(b.to_vec()));
+        cache.write(4, 5, 1, b"later");
+        drop(cache);
+        fs::set_permissions(&path, original).unwrap();
+        assert_eq!(read.unwrap(), b"available");
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        open().write(4, 5, 1, b"later");
+        assert_eq!(
+            open().read(2, 3, 1, |b| Some(b.to_vec())).unwrap(),
+            b"available"
+        );
+        assert_eq!(
+            open().read(4, 5, 1, |b| Some(b.to_vec())).unwrap(),
+            b"later"
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn replacement_checks_the_file_header_index_and_body_before_commit() {
+        let dir = std::env::temp_dir().join(format!("horizon-lod-verify-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("r.0.0.hlod");
+        let temp = path.with_extension("hlod.new");
+        let cache = || SummaryCache::new(dir.clone(), 42);
+        cache().write(3, 4, 2, b"committed");
+        cache().write(5, 2, 3, b"neighbour");
+        let committed = fs::read(&path).unwrap();
+        for off in [0, 8, HEADER, HEADER + 8, HEADER + 12, HEADER + RECORD] {
+            let file = File::options()
+                .read(true)
+                .write(true)
+                .create_new(true)
+                .open(&temp)
+                .unwrap();
+            let mut replacement = Region::empty(file, 42).unwrap();
+            let body = record::pack_raw(
+                &identity(3, 4, 3),
+                b"replacement",
+                flate2::Compression::fast(),
+            )
+            .unwrap();
+            replacement.append((3, 4), 3, &body).unwrap();
+            replacement.file.seek(SeekFrom::Start(off)).unwrap();
+            let mut byte = [0];
+            replacement.file.read_exact(&mut byte).unwrap();
+            replacement.file.seek(SeekFrom::Start(off)).unwrap();
+            replacement.file.write_all(&[byte[0] ^ 1]).unwrap();
+            assert!(replacement.publish_compaction(&temp, &path, 42).is_err());
+            assert_eq!(fs::read(&path).unwrap(), committed);
+            drop(replacement);
+            fs::remove_file(&temp).unwrap();
+        }
+        assert_eq!(
+            cache().read(3, 4, 2, |b| Some(b.to_vec())).unwrap(),
+            b"committed"
+        );
+        assert_eq!(
+            cache().read(5, 2, 3, |b| Some(b.to_vec())).unwrap(),
+            b"neighbour"
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 

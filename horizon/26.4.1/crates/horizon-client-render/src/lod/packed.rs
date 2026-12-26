@@ -18,7 +18,7 @@
 //! - words 3 and 4: low U and V edges (signed 26 bits each), each with
 //!   two 3-bit corner brightness codes;
 //! - word 5: the plane's axis, whether the corners are reversed, the
-//!   rectangle's width and height, and `FULL` clear.
+//!   rectangle's width and height, a texture reflection in bit 25 and `FULL` clear.
 //!
 //! Axis 3 is reserved for a vertical plant face, with per-edge height,
 //! exact position corrections and a second sky-light value.
@@ -143,6 +143,7 @@ struct Face {
     /// Whether the corners go round the other way, as they do for Down, South
     /// and East (that function's `points.reverse()`).
     reversed: bool,
+    mirror: bool,
     plane: i32,
     /// Fraction codes at the lower and upper Y coordinates.
     fractions: [u8; 2],
@@ -186,7 +187,42 @@ impl Face {
         if self.reversed {
             points.reverse();
         }
+        // Integral rectangles are the common case. At 32 units per block
+        // even the largest 11-bit extent fits a u16 exactly. Keep the same
+        // corner validation as for fractional heights, without rounding
+        // eight UV coordinates or searching for the texture origin.
+        if self.fractions == [0; 2] {
+            const UNIT: u32 = crate::mesher::TILED_UV_STEPS as u32;
+            const {
+                assert!(
+                    UNIT as f32 == crate::mesher::TILED_UV_STEPS
+                        && UNIT as i64 * MAX_EXTENT <= u16::MAX as i64
+                );
+            }
+            let (w, h) = ((self.du * UNIT) as u16, (self.dv * UNIT) as u16);
+            let (left, right) = if (self.axis == Axis::X) != (self.mirror && self.axis != Axis::Y) {
+                (w, 0)
+            } else {
+                (0, w)
+            };
+            let (top, bottom) = if self.reversed != (self.mirror && self.axis == Axis::Y) {
+                (h, 0)
+            } else {
+                (0, h)
+            };
+            let uv = [[left, top], [right, top], [right, bottom], [left, bottom]];
+            return std::array::from_fn(|i| TerrainVertex {
+                pos: points[i],
+                uv: uv[i],
+                layer: self.layer,
+                light: self.light,
+                color: shaded(self.color, (self.tones >> (3 * i)) & 7),
+            });
+        }
         let uvs = points.map(|pos| match self.axis {
+            Axis::Y if self.mirror => [pos[0], pos[2]],
+            Axis::Z if self.mirror => [-pos[0], -pos[1]],
+            Axis::X if self.mirror => [-pos[2], -pos[1]],
             Axis::Y => [pos[0], -pos[2]],
             Axis::Z => [pos[0], -pos[1]],
             Axis::X => [pos[2], -pos[1]],
@@ -219,7 +255,11 @@ impl Face {
                 | u32::from(self.fractions[1]) << 28,
             (self.u0 as u32 & 0x03ff_ffff) | (u32::from(self.tones) & 63) << 26,
             (self.v0 as u32 & 0x03ff_ffff) | u32::from(self.tones >> 6) << 26,
-            self.axis.bits() | u32::from(self.reversed) << 2 | self.du << 3 | self.dv << 14,
+            self.axis.bits()
+                | u32::from(self.reversed) << 2
+                | self.du << 3
+                | self.dv << 14
+                | u32::from(self.mirror) << 25,
         ]
     }
 
@@ -233,6 +273,7 @@ impl Face {
         Some(Self {
             axis: Axis::from_bits(w[5] & 3)?,
             reversed: (w[5] >> 2) & 1 != 0,
+            mirror: w[5] & (1 << 25) != 0,
             plane: (w[2] << 8) as i32 >> 8,
             fractions: [((w[2] >> 24) & 15) as u8, (w[2] >> 28) as u8],
             u0: ((w[3] << 6) as i32) >> 6,
@@ -364,12 +405,11 @@ pub fn pack(quad: &[TerrainVertex; 4]) -> Option<[u32; 6]> {
         return None;
     }
     let (color, tones) = tones(quad)?;
-    let lo = [0, 1, 2].map(|k| quad.iter().map(|v| v.pos[k]).fold(f32::INFINITY, f32::min));
-    let hi = [0, 1, 2].map(|k| {
-        quad.iter()
-            .map(|v| v.pos[k])
-            .fold(f32::NEG_INFINITY, f32::max)
-    });
+    // Opposite corners contain both extrema on every axis. This only
+    // proposes a rectangle. The comparison below still checks all four
+    // original corners, including texture phase, winding and signed zero.
+    let lo = [0, 1, 2].map(|k| first.pos[k].min(quad[2].pos[k]));
+    let hi = [0, 1, 2].map(|k| first.pos[k].max(quad[2].pos[k]));
     let fractions = [lo[1], hi[1]].map(|y| {
         let part = y - y.floor();
         if part > 0.875 { 8 } else { (part * 8.0) as u8 }
@@ -403,9 +443,14 @@ pub fn pack(quad: &[TerrainVertex; 4]) -> Option<[u32; 6]> {
         // Only reconstruct the winding that can match. The bit comparison
         // below still catches malformed, scaled or unrepresentable faces.
         let reversed = quad[0].pos[v] == lo[v];
+        let mirror = match axis {
+            Axis::Y => (quad[0].uv[1] > quad[2].uv[1]) != reversed,
+            _ => (quad[0].uv[0] > quad[1].uv[0]) != (axis == Axis::X),
+        };
         let face = Face {
             axis,
             reversed,
+            mirror,
             plane,
             fractions,
             u0,
@@ -457,8 +502,9 @@ pub fn lay_out(mesh: &mut crate::mesher::SectionMesh) {
 /// be smaller than the vertices.
 pub fn layout(solid: &[TerrainVertex]) -> Vec<[u32; 6]> {
     let quads = solid.as_chunks::<4>().0;
-    let records: Vec<Option<[u32; 6]>> = quads.iter().map(pack).collect();
-    packed::place(&records, quads)
+    let mut out = Vec::new();
+    packed::write_records(quads, &mut out, |_, q| pack(q));
+    out
 }
 
 #[cfg(test)]
@@ -475,6 +521,7 @@ mod tests {
         Face {
             axis: Axis::Y,
             reversed: false,
+            mirror: false,
             plane: 71,
             fractions: [0; 2],
             u0: -48,
@@ -553,6 +600,22 @@ mod tests {
             let record = pack(&q).unwrap();
             assert_eq!(record[5] & FULL, 0);
             assert_eq!(words_of(corners(record).unwrap()), words_of(q));
+        }
+    }
+
+    #[test]
+    fn far_shading_keeps_both_lanes_separate_at_every_brightness() {
+        for brightness in BRIGHTNESS {
+            for red in 0u32..=255 {
+                for blue in 0u32..=255 {
+                    let rb = (red | blue << 16) * brightness + 0x0080_0080;
+                    let g = red * brightness + 128;
+                    let rb8 = ((rb + ((rb >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff;
+                    let expected = |c: u32| (c * brightness + 127) / 255;
+                    assert_eq!(rb8, expected(red) | (expected(blue) << 16));
+                    assert_eq!((g + (g >> 8)) & 0xff00, expected(red) << 8);
+                }
+            }
         }
     }
 
@@ -697,6 +760,92 @@ mod tests {
             ..face()
         };
         assert!(pack(&wide.vertices()).is_none(), "wider than the field");
+    }
+
+    /// Independent of the integer UV path. Build the expected phase from
+    /// the projected positions and the original tiled vertex conversion.
+    #[test]
+    fn integral_tiles_match_tiled_vertices_on_all_six_sides() {
+        for axis in Axis::ALL {
+            for reversed in [false, true] {
+                for extent in [1, 7, 1024, MAX_EXTENT as u32] {
+                    let f = Face {
+                        axis,
+                        reversed,
+                        du: extent,
+                        dv: extent.div_ceil(2),
+                        v0: -647,
+                        u0: -995,
+                        plane: -77,
+                        tones: 0x688,
+                        ..face()
+                    };
+                    let mut original = f.vertices();
+                    let projected = original.map(|v| match axis {
+                        Axis::Y => [v.pos[0], -v.pos[2]],
+                        Axis::Z => [v.pos[0], -v.pos[1]],
+                        Axis::X => [v.pos[2], -v.pos[1]],
+                    });
+                    let base = [0, 1].map(|k| {
+                        projected
+                            .iter()
+                            .map(|at| at[k])
+                            .fold(f32::INFINITY, f32::min)
+                            .floor()
+                    });
+                    for (v, uv) in original.iter_mut().zip(projected) {
+                        *v = TerrainVertex::tiled(
+                            v.pos,
+                            [uv[0] - base[0], uv[1] - base[1]],
+                            v.layer,
+                            v.color,
+                            v.light,
+                        );
+                    }
+                    assert_eq!(words_of(original), words_of(f.vertices()));
+                    assert_eq!(
+                        words_of(original),
+                        words_of(corners(pack(&original).unwrap()).unwrap())
+                    );
+                    for i in [1, 3] {
+                        let mut not_a_rect = original;
+                        not_a_rect[i].pos[1] += 0.125;
+                        assert!(pack(&not_a_rect).is_none());
+                        let mut wrong_phase = original;
+                        wrong_phase[i].uv[0] ^= 1;
+                        assert!(pack(&wrong_phase).is_none());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Check every padding length, early abandonment and offsets for
+    /// interleaved unrepresentable faces at the start and end of a tile.
+    #[test]
+    fn packing_directly_matches_every_small_spill_placement() {
+        for n in 0..=9 {
+            for mask in 0..(1 << n) {
+                let quads: Vec<_> = (0..n)
+                    .map(|i| {
+                        let mut q = Face {
+                            plane: i - 5,
+                            layer: i as u16,
+                            reversed: i % 2 == 1,
+                            ..face()
+                        }
+                        .vertices();
+                        if mask & (1 << i) != 0 {
+                            q[3].light ^= 1;
+                        }
+                        q
+                    })
+                    .collect();
+                let records: Vec<_> = quads.iter().map(pack).collect();
+                let expected = packed::place(&records, &quads);
+                assert_eq!(layout(quads.as_flattened()), expected, "n={n} mask={mask}");
+            }
+        }
     }
 
     /// A tile of quads that all pack takes a quarter of the slots its vertices

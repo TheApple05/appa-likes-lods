@@ -2345,7 +2345,6 @@ pub struct Renderer {
     multi_draw_limit: u32,
     /// Per-frame scratch, kept to avoid allocating every frame.
     visible: Vec<resident::Visible>,
-    visible_lods: Vec<lod::Visible>,
     /// Far tiles the shadow camera's box sees, for the shadow pass's solid list.
     shadow_lods: Vec<lod::Visible>,
     /// The sections a shader pack's shadow camera sees (`external::ShadowView`).
@@ -5839,7 +5838,6 @@ impl Renderer {
             multi_draw,
             multi_draw_limit,
             visible: Vec::new(),
-            visible_lods: Vec::new(),
             shadow_lods: Vec::new(),
             shadow_visible: Vec::new(),
             translucent_draws: Vec::new(),
@@ -7464,8 +7462,6 @@ impl Renderer {
         // next frame refills it at the new size.
         self.visible.clear();
         self.visible.shrink_to_fit();
-        self.visible_lods.clear();
-        self.visible_lods.shrink_to_fit();
         self.shadow_lods.clear();
         self.shadow_lods.shrink_to_fit();
         self.shadow_visible.clear();
@@ -8021,7 +8017,6 @@ impl Renderer {
         self.phase2_runs.shrink_to_fit();
         self.shadow_runs.shrink_to_fit();
         self.visible.shrink_to_fit();
-        self.visible_lods.shrink_to_fit();
         self.shadow_lods.shrink_to_fit();
         self.shadow_visible.shrink_to_fit();
         self.translucent_draws.shrink_to_fit();
@@ -10864,15 +10859,19 @@ impl Renderer {
             "the walk reads the graph GPU culling was given"
         );
         let now = std::time::Instant::now();
-        let mut visible_lods = std::mem::take(&mut self.visible_lods);
-        visible_lods.clear();
         if frame.title {
             visible.clear();
-        } else if !self.lod_tracker.waiting_for_batch(&self.lods) {
-            self.lods.visible(camera, &view, now, &mut visible_lods);
-            crate::lod::trace::listed(visible_lods.iter().map(|v| v.key));
-            lod::sort_visible(&mut visible_lods, &mut self.shadow_lods);
         }
+        let draw_lods = !frame.title && !self.lod_tracker.waiting_for_batch(&self.lods);
+        let mut visible_lods = crate::spans::time("lod_visibility", || {
+            self.lods.take_visible(
+                camera,
+                draw_lods.then_some(&view),
+                now,
+                &mut self.shadow_lods,
+            )
+        });
+        crate::lod::trace::listed(visible_lods.iter().map(|v| v.key));
         let mut shadow_visible = std::mem::take(&mut self.shadow_visible);
         shadow_visible.clear();
         let mut shadow_lods = std::mem::take(&mut self.shadow_lods);
@@ -11349,67 +11348,92 @@ impl Renderer {
                 }
             }
         }
-        // Distant terrain tiles are occlusion tested as sections are, with their meshes'
-        // bounds, but for those fading or with a stand-in (`lod::Tile::cull_bounds`).
-        for (i, v) in visible_lods.iter_mut().enumerate() {
-            let tile = &self.lods[&v.key];
-            let s = tile.drawn();
-            v.translucent = s.sorted_indices.is_some();
-            let index = visible.len() + i;
-            let tested = cull.as_ref().and(tile.cull_bounds(v.fade));
-            let slot = cull::TILE | tile.cull_slot;
-            let first_phase = tested.is_none() || cull.as_ref().is_some_and(|c| c.first(slot));
-            let (draws, pages) = if first_phase {
-                (&mut self.draws, &mut self.draw_pages)
-            } else {
-                (&mut self.phase2_draws, &mut self.phase2_pages)
-            };
-            let instances = u32::from(first_phase);
-            let mut indices = 0;
-            let parts = solid_parts(parts_split, pack_split, v.fade != 0, true);
-            let mut runs = [(0, 0, 0); 2];
-            for (run, &(group, part)) in runs.iter_mut().zip(parts) {
-                let start = draws.len();
-                facing_runs_from(&s.sides, eye, mirror_low, v.origin, part, |first, quads| {
-                    indices += quads * 6;
-                    let base = s.solid_base() + first * 4;
-                    draws.push([quads * 6, instances, 0, base, index as u32]);
-                    pages.push((s.page, None));
-                });
-                *run = (group, start, draws.len() - start);
-            }
-            let runs = &runs[..parts.len()];
-            let (Some(bounds), Some(c)) = (tested, &mut cull) else {
-                for &(group, start, len) in runs {
-                    if group == 0 {
-                        opaque_draws += len;
-                    }
-                    self.solid_runs
-                        .push_in(group, v.distance, s.page, start, len, [0; 3]);
+        // The unoccluded, unsplit list only depends on the settled view
+        // and its eye. Preserve its distance bands and rebase instances
+        // on the live near list before regrouping the two lists together.
+        let fixed_eye = eye.filter(|_| cull.is_none() && !parts_split && mirror_low.is_none());
+        let tile_start = self.draws.len();
+        if !fixed_eye.is_some_and(|eye| {
+            self.lods.append_solids(
+                eye,
+                visible.len(),
+                &visible_lods,
+                &mut self.draws,
+                &mut self.draw_pages,
+                &mut self.solid_runs,
+            )
+        }) {
+            // Distant terrain tiles are occlusion tested as sections are, with their meshes'
+            // bounds, but for those fading or with a stand-in (`lod::Tile::cull_bounds`).
+            for (i, v) in visible_lods.iter_mut().enumerate() {
+                let tile = &self.lods[&v.key];
+                let s = tile.drawn();
+                v.translucent = s.sorted_indices.is_some();
+                let index = visible.len() + i;
+                let tested = cull.as_ref().and(tile.cull_bounds(v.fade));
+                let slot = cull::TILE | tile.cull_slot;
+                let first_phase = tested.is_none() || cull.as_ref().is_some_and(|c| c.first(slot));
+                let (draws, pages) = if first_phase {
+                    (&mut self.draws, &mut self.draw_pages)
+                } else {
+                    (&mut self.phase2_draws, &mut self.phase2_pages)
+                };
+                let instances = u32::from(first_phase);
+                let mut indices = 0;
+                let parts = solid_parts(parts_split, pack_split, v.fade != 0, true);
+                let mut runs = [(0, 0, 0); 2];
+                for (run, &(group, part)) in runs.iter_mut().zip(parts) {
+                    let start = draws.len();
+                    facing_runs_from(&s.sides, eye, mirror_low, v.origin, part, |first, quads| {
+                        indices += quads * 6;
+                        let base = s.solid_base() + first * 4;
+                        draws.push([quads * 6, instances, 0, base, index as u32]);
+                        pages.push((s.page, None));
+                    });
+                    *run = (group, start, draws.len() - start);
                 }
-                continue;
-            };
-            if first_phase {
-                for &(group, start, len) in runs {
-                    if group == 0 {
-                        opaque_draws += len;
-                    }
-                    self.solid_runs
-                        .push_in(group, v.distance, s.page, start, len, [0; 3]);
-                }
-                c.drawn(index, slot, indices, bounds);
-            } else {
-                let total: usize = runs.iter().map(|r| r.2).sum();
-                if let Some(test) = c.deferred(index, slot, total, indices, bounds) {
+                let runs = &runs[..parts.len()];
+                let (Some(bounds), Some(c)) = (tested, &mut cull) else {
                     for &(group, start, len) in runs {
                         if group == 0 {
-                            phase2_opaque += len;
+                            opaque_draws += len;
                         }
-                        let tag = [test, u32::from(group), 0];
-                        self.phase2_runs
-                            .push_in(group, v.distance, s.page, start, len, tag);
+                        self.solid_runs
+                            .push_in(group, v.distance, s.page, start, len, [0; 3]);
+                    }
+                    continue;
+                };
+                if first_phase {
+                    for &(group, start, len) in runs {
+                        if group == 0 {
+                            opaque_draws += len;
+                        }
+                        self.solid_runs
+                            .push_in(group, v.distance, s.page, start, len, [0; 3]);
+                    }
+                    c.drawn(index, slot, indices, bounds);
+                } else {
+                    let total: usize = runs.iter().map(|r| r.2).sum();
+                    if let Some(test) = c.deferred(index, slot, total, indices, bounds) {
+                        for &(group, start, len) in runs {
+                            if group == 0 {
+                                phase2_opaque += len;
+                            }
+                            let tag = [test, u32::from(group), 0];
+                            self.phase2_runs
+                                .push_in(group, v.distance, s.page, start, len, tag);
+                        }
                     }
                 }
+            }
+            if let Some(eye) = fixed_eye {
+                self.lods.remember_solids(
+                    eye,
+                    visible.len(),
+                    &visible_lods,
+                    &self.draws[tile_start..],
+                    &self.draw_pages[tile_start..],
+                );
             }
         }
         // Phase 2's draws are tested where grouping left them.
@@ -11569,8 +11593,7 @@ impl Renderer {
                 continue;
             }
             let instance = visible.len() + i;
-            let tile = self.lods.get_mut(&v.key).expect("visible resident tile");
-            let s = tile.drawn_mut();
+            let s = self.lods.drawn_mut(&v.key);
             if let Some((index_page, index_start)) = s.sorted_indices {
                 any_opaque_translucent |= s.has_opaque_translucent;
                 let (page, first) = s.translucent_at;
@@ -16238,7 +16261,7 @@ impl Renderer {
     fn restore_drawn_world(&mut self, world: Option<DrawnWorld>) {
         if let Some(world) = world {
             self.visible = world.visible;
-            self.visible_lods = world.visible_lods;
+            self.lods.restore_visible(world.visible_lods);
             self.shadow_lods = world.shadow_lods;
             self.shadow_visible = world.shadow_visible;
         }

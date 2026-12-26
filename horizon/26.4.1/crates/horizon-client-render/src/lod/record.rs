@@ -78,14 +78,19 @@ pub(super) fn unpack(key: &[u8], bytes: &[u8], count: usize) -> Option<Vec<Colum
     decode(&unpack_raw(key, bytes, limit)?, count)
 }
 
-pub(super) fn unpack_raw(key: &[u8], bytes: &[u8], limit: usize) -> Option<Vec<u8>> {
-    if bytes.len() > MAX_RECORD || limit > MAX_RAW {
+pub(super) fn checked_body<'a>(key: &[u8], bytes: &'a [u8]) -> Option<&'a [u8]> {
+    if bytes.len() > MAX_RECORD {
         return None;
     }
     let (body, check) = bytes.split_last_chunk::<4>()?;
-    if *check != checksum(key, body) {
+    (*check == checksum(key, body)).then_some(body)
+}
+
+pub(super) fn unpack_raw(key: &[u8], bytes: &[u8], limit: usize) -> Option<Vec<u8>> {
+    if limit > MAX_RAW {
         return None;
     }
+    let body = checked_body(key, bytes)?;
     let ceiling = limit + 1;
     let mut raw = Vec::with_capacity((body.len() * 4).clamp(256, 64 << 10).min(ceiling));
     INFLATER.with_borrow_mut(|decoder| {

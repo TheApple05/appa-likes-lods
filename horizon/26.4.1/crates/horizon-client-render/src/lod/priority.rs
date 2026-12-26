@@ -33,6 +33,10 @@ impl Window {
 #[derive(Default)]
 pub(super) struct Requests {
     forward: BinaryHeap<Reverse<Wanted>>,
+    foreground: BinaryHeap<Reverse<Wanted>>,
+    rim: BinaryHeap<Reverse<Wanted>>,
+    sky: BinaryHeap<Reverse<Wanted>>,
+    near_sq: Option<i64>,
     rest: BinaryHeap<Reverse<Wanted>>,
     issued: u32,
     view: Option<ZoomAim>,
@@ -42,11 +46,26 @@ pub(super) struct Requests {
 
 impl Requests {
     pub fn empty(&self) -> bool {
-        self.forward.is_empty() && self.rest.is_empty()
+        self.forward.is_empty()
+            && self.rest.is_empty()
+            && self.foreground.is_empty()
+            && self.rim.is_empty()
+            && self.sky.is_empty()
     }
     pub fn clear(&mut self) {
         self.forward.clear();
         self.rest.clear();
+        self.foreground.clear();
+        self.rim.clear();
+        self.sky.clear();
+        self.near_sq = None;
+    }
+    /// Reserve front slots outside the near renderer's footprint. A teleport
+    /// otherwise spends the first several hundred jobs making stand-ins for
+    /// the same chunks that the near workers are already about to deliver.
+    pub fn share_first_view(&mut self, near_chunks: i32) {
+        debug_assert!(self.empty());
+        self.near_sq = Some((i64::from(near_chunks.max(0)) * 16).pow(2));
     }
     pub fn look(&mut self, view: Option<ZoomAim>) -> bool {
         let changed = self.view != view;
@@ -111,19 +130,47 @@ impl Requests {
             };
             wanted.distance = (1024.0 * distance * distance * weight / divisor) as i64;
         }
-        if self.visible(key, camera) {
-            self.forward.push(Reverse(wanted));
-        } else {
+        if !self.visible(key, camera) {
             self.rest.push(Reverse(wanted));
+        } else if let Some(near) = self.near_sq
+            && wanted.class == BACKDROP
+        {
+            if key.reach(camera) < near {
+                self.foreground.push(Reverse(wanted));
+            } else {
+                self.sky.push(Reverse(wanted));
+            }
+        } else if wanted.class == SEAM && self.near_sq.is_some_and(|near| key.reach(camera) >= near)
+        {
+            self.rim.push(Reverse(wanted));
+        } else {
+            self.forward.push(Reverse(wanted));
         }
     }
     pub fn pop(&mut self) -> Option<Wanted> {
-        let (a, b) = if self.issued % 4 == 3 {
-            (&mut self.rest, &mut self.forward)
-        } else {
-            (&mut self.forward, &mut self.rest)
+        // In front, fill the join, the backdrop and the near stand-ins
+        // together. Never spend a reserved slot on final refinement while
+        // first coverage is missing. Every fourth job still serves a turn.
+        let reserved = match self.issued % 4 {
+            0 => self.foreground.pop(),
+            1 => self.sky.pop(),
+            2 if self
+                .forward
+                .peek()
+                .is_some_and(|Reverse(w)| w.class == SEAM) =>
+            {
+                self.forward.pop()
+            }
+            3 => self.rest.pop(),
+            _ => None,
         };
-        a.pop().or_else(|| b.pop()).map(|Reverse(w)| w)
+        reserved
+            .or_else(|| self.foreground.pop())
+            .or_else(|| self.rim.pop())
+            .or_else(|| self.sky.pop())
+            .or_else(|| self.forward.pop())
+            .or_else(|| self.rest.pop())
+            .map(|Reverse(w)| w)
     }
     pub fn issued(&mut self) {
         // Count only jobs actually scheduled. Pending or canceled entries
@@ -173,6 +220,79 @@ mod tests {
         assert!(initial >= 8);
         assert_eq!(window.limit(4), 4);
     }
+    #[test]
+    fn temporary_rows_share_the_first_view_with_the_skyline_and_turns() {
+        let mut jobs = Requests::default();
+        jobs.look(ZoomAim::new(0., 70., 2.));
+        jobs.share_first_view(12);
+        for (class, level, z) in [
+            (SEAM, 0, 1),
+            (BACKDROP, 2, 7),
+            (BACKDROP, 2, 2),
+            (SEAM, 0, -4),
+            (BACKDROP, 1, 3),
+        ] {
+            jobs.push(
+                Wanted {
+                    class,
+                    level,
+                    z,
+                    x: 0,
+                    overlap: false,
+                    distance: i64::from(i32::abs(z)),
+                },
+                [0, 0],
+            );
+        }
+        let mut first = Vec::new();
+        for _ in 0..4 {
+            first.push(jobs.pop().unwrap().z);
+            jobs.issued();
+        }
+        assert!(matches!(first[0], 2 | 3));
+        assert_eq!(&first[1..], &[7, 1, -4]);
+        assert!(!jobs.empty());
+        jobs.clear();
+        assert!(jobs.empty());
+    }
+
+    #[test]
+    fn first_front_jobs_include_the_join_and_the_horizon_even_on_a_teleport() {
+        let mut requests = Requests::default();
+        requests.look(ZoomAim::new(0., 70., 2.));
+        requests.share_first_view(12);
+        for (class, level, z) in [
+            (SEAM, 0, 1),
+            (SEAM, 0, 2),
+            (SEAM, 0, 3),
+            (SEAM, 0, 13),
+            (SEAM, 0, -3),
+            (BACKDROP, 2, 5),
+            (BACKDROP, 2, 6),
+            (super::super::REST, 0, 18),
+        ] {
+            requests.push(
+                Wanted {
+                    class,
+                    overlap: false,
+                    distance: i64::from(i32::abs(z)),
+                    x: 0,
+                    z,
+                    level,
+                },
+                [0, 0],
+            );
+        }
+        let mut order = Vec::new();
+        while !requests.empty() {
+            order.push(requests.pop().unwrap().z);
+            requests.issued();
+        }
+        assert_eq!(order, [13, 5, 1, -3, 6, 2, 3, 18]);
+        requests.clear();
+        assert!(requests.pop().is_none());
+    }
+
     #[test]
     fn turning_prefers_newly_visible_tiles_and_keeps_both_sides_moving() {
         for yaw in [0.0, 180.0] {

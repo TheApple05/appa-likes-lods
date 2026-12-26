@@ -145,10 +145,27 @@ fn ancestors_of<'a>(keys: impl IntoIterator<Item = &'a TileKey>) -> FxHashSet<Ti
     above
 }
 
-/// Whether `key` equals, is an ancestor of, or descends from any tile in `set`
-/// (where `above` holds every strict ancestor of every tile in `set`).
-fn overlaps_set(key: TileKey, set: &FxHashSet<TileKey>, above: &FxHashSet<TileKey>) -> bool {
-    if set.contains(&key) || above.contains(&key) {
+/// All footprints covered by the outgoing tiles, including a parent only
+/// once all four quadrants have coverage. A single departing child must
+/// never make a zoom-out dither the other three quadrants over empty sky.
+fn covered_tiles(tiles: impl IntoIterator<Item = TileKey>) -> FxHashSet<TileKey> {
+    let mut covered = FxHashSet::default();
+    let mut children = FxHashMap::<TileKey, u8>::default();
+    for mut key in tiles {
+        while covered.insert(key) && key.level < MAX_LEVEL {
+            key = key.parent();
+            let count = children.entry(key).or_default();
+            *count += 1;
+            if *count < 4 {
+                break;
+            }
+        }
+    }
+    covered
+}
+
+fn covered_by(key: TileKey, set: &FxHashSet<TileKey>) -> bool {
+    if set.contains(&key) {
         return true;
     }
     let mut ancestor = key;
@@ -156,6 +173,12 @@ fn overlaps_set(key: TileKey, set: &FxHashSet<TileKey>, above: &FxHashSet<TileKe
         ancestor = ancestor.parent();
         set.contains(&ancestor)
     })
+}
+
+/// Whether `key` equals, is an ancestor of, or descends from any tile in `set`
+/// (where `above` holds every strict ancestor of every tile in `set`).
+fn overlaps_set(key: TileKey, set: &FxHashSet<TileKey>, above: &FxHashSet<TileKey>) -> bool {
+    above.contains(&key) || covered_by(key, set)
 }
 
 /// Chunk columns newly taken by near terrain in a pending batch, with a tight
@@ -319,32 +342,17 @@ impl LodTracker {
             // A tile fades in over the ones it replaces. One over nothing
             // shows whole: its hidden chunks would open holes to the sky
             // or the sea bed (dark patches, as far terrain first loads).
-            let replaced: FxHashSet<TileKey> = if removed.is_empty() {
-                FxHashSet::default()
-            } else {
-                removed
-                    .iter()
-                    .copied()
-                    .filter(|key| lods.get(key).is_some())
-                    .collect()
-            };
-            if replaced.is_empty() {
-                for &key in &unshown {
-                    if let Some(tile) = lods.get_mut(&key) {
-                        tile.shown = Some(whole);
-                    }
-                }
-            } else {
-                let above_replaced = ancestors_of(&replaced);
-                for &key in &unshown {
-                    if let Some(tile) = lods.get_mut(&key) {
-                        let shown = if overlaps_set(key, &replaced, &above_replaced) {
-                            start
-                        } else {
-                            whole
-                        };
-                        tile.shown = Some(shown);
-                    }
+            let replaced = covered_tiles(removed.iter().copied().filter(|key| {
+                // Earlier removals can expire before this fade completes.
+                lods.get(key).is_some_and(|tile| tile.dying.is_none())
+            }));
+            for &key in &unshown {
+                if let Some(tile) = lods.get_mut(&key) {
+                    tile.shown = Some(if !replaced.is_empty() && covered_by(key, &replaced) {
+                        start
+                    } else {
+                        whole
+                    });
                 }
             }
         }
@@ -594,6 +602,35 @@ impl Tile {
 }
 
 impl<M> Tile<M> {
+    /// A rapid reversal can request the tile again while it is retiring.
+    /// Keep its publication time even then. Otherwise it disappears until
+    /// every other upload in the new batch finishes.
+    fn remesh(
+        self,
+        keep: bool,
+        release: impl FnOnce(M),
+    ) -> (Option<Instant>, Option<Box<StandIn<M>>>) {
+        let previous = match self.previous {
+            None if keep => Some(Box::new(StandIn {
+                mesh: *self.mesh,
+                bounds: self.bounds,
+                since: None,
+            })),
+            previous => {
+                release(*self.mesh);
+                previous
+            }
+        };
+        (self.shown, previous)
+    }
+
+    /// A near chunk or finer tile can clip away just the visible part of
+    /// the next mesh. Cull and sort the mesh we actually draw until release.
+    #[inline]
+    fn drawn_bounds(&self) -> Bounds {
+        self.previous.as_deref().map_or(self.bounds, |p| p.bounds)
+    }
+
     #[inline]
     fn visible(
         &self,
@@ -606,10 +643,8 @@ impl<M> Tile<M> {
         if self.shown.is_none() && (!self.alone || self.dying.is_none()) {
             return None;
         }
-        // Keep the leaf test and distance on the replacement bounds, even
-        // while a previous mesh stands in. Only the cell includes both.
         let origin = DVec3::from(key.origin().map(f64::from)) - camera;
-        let distance = self.bounds.visible(origin, frustum)?;
+        let distance = self.drawn_bounds().visible(origin, frustum)?;
         let fade = match self.dying {
             Some(since) if self.alone => fade_out_code(since, key.level, now),
             // Past FADE the code is always zero. Compare against one
@@ -641,13 +676,7 @@ impl<M> Tile<M> {
             _ => fade_code(self.shown, key.level, now)?,
         };
         let origin = DVec3::from(key.origin().map(f64::from)) - camera;
-        // Cull the mesh drawn this frame: while a stand-in stands in, that
-        // is its mesh, whose bounds the replacement's may no longer meet.
-        let bounds = self
-            .previous
-            .as_deref()
-            .map_or(self.bounds, |stand_in| stand_in.bounds);
-        if !bounds.shadow_hits(origin.as_vec3(), cull) {
+        if !self.drawn_bounds().shadow_hits(origin.as_vec3(), cull) {
             return None;
         }
         Some(Visible {
@@ -672,28 +701,7 @@ impl Renderer {
         }
         let old_slot = self.lods.get(&key).map(|tile| tile.cull_slot);
         let (shown, previous) = match self.lods.remove(&key) {
-            Some(old) if old.dying.is_none() => match old.previous {
-                Some(previous) => {
-                    self.release_mesh(*old.mesh);
-                    (old.shown, Some(previous))
-                }
-                None if keep => (
-                    old.shown,
-                    Some(Box::new(StandIn {
-                        mesh: *old.mesh,
-                        bounds: old.bounds,
-                        since: None,
-                    })),
-                ),
-                None => {
-                    self.release_mesh(*old.mesh);
-                    (old.shown, None)
-                }
-            },
-            Some(old) => {
-                self.release_tile(old);
-                (None, None)
-            }
+            Some(old) => old.remesh(keep, |mesh| self.release_mesh(mesh)),
             None => (None, None),
         };
         match Bounds::mesh(mesh).zip(self.upload_mesh(mesh, crate::mesher::TILED_UV_STEPS as u16)) {
@@ -802,7 +810,7 @@ impl Renderer {
         (
             self.lod_pending.as_ref().map_or(0, Pending::queued),
             self.lod_tracker.unshown.len(),
-            self.visible_lods.len(),
+            self.lods.visible_count(),
         )
     }
 
@@ -1282,6 +1290,213 @@ mod tests {
     }
 
     #[test]
+    fn settled_solid_commands_group_across_tiles_without_crossing_a_band_or_page() {
+        use crate::gfx::page_runs::PageRuns;
+        let mut lods = Tiles::default();
+        let now = Instant::now();
+        let bounds = Frustum::boxed(Vec3::splat(-8192.), Vec3::splat(8192.));
+        for x in -80..80 {
+            lods.insert(TileKey { x, z: 0, level: 0 }, whole_tile(1, Some(now)));
+        }
+        let take = |map: &mut Tiles<u32>| {
+            map.take_visible(DVec3::ZERO, Some(&bounds), now + FADE, &mut Vec::new())
+        };
+        let first = take(&mut lods);
+        lods.restore_visible(first);
+        let mut view = take(&mut lods);
+        assert_eq!(view.len(), 160);
+        // Equal depths, both sides of band boundaries, large sparse keys.
+        for (i, t) in view.iter_mut().enumerate() {
+            let d = if i < 144 {
+                (i / 16) as f64 * 64.
+                    + [-0.03125f64, 0., 0.03125, 1.][(i % 16) / 4].max(if i < 16 {
+                        0.
+                    } else {
+                        -1.
+                    })
+            } else {
+                134217728.
+            };
+            t.distance = (d * d).to_bits();
+        }
+        for npages in [1, 3, 5] {
+            let mut raw = Vec::new();
+            let mut pages = Vec::new();
+            for i in 0..view.len() as u32 {
+                for j in 0..(1 + i % 3) {
+                    raw.push([6 * (j + 1), 1, 0, 12 * i + j * 4, 17 + i]);
+                    pages.push(((i * 7) % npages, None));
+                }
+            }
+            lods.remember_solids(Vec3::ZERO, 17, &view, &raw, &pages);
+            for near in [0, 1, 9, 31] {
+                let frame = |cached| {
+                    let mut runs = PageRuns::default();
+                    let mut d = Vec::new();
+                    let mut p = Vec::new();
+                    for i in 0..near {
+                        let page = i as u32 % 4;
+                        runs.push(view[i].distance, page, d.len(), 1, [0; 3]);
+                        d.push([6, 1, 0, 4096, i as u32]);
+                        p.push((page, None));
+                    }
+                    if cached {
+                        assert!(lods.append_solids(
+                            Vec3::ZERO,
+                            near,
+                            &view,
+                            &mut d,
+                            &mut p,
+                            &mut runs
+                        ));
+                    } else {
+                        for (command, binding) in raw.iter().zip(&pages) {
+                            let mut draw = *command;
+                            let id = draw[4] - 17;
+                            draw[4] = id + near as u32;
+                            runs.push(view[id as usize].distance, binding.0, d.len(), 1, [0; 3]);
+                            d.push(draw);
+                            p.push(*binding);
+                        }
+                    }
+                    let n = runs.regroup(&mut d, &mut p, 0).len();
+                    (d, p, n)
+                };
+                let (draws, bindings, groups) = frame(true);
+                let (d, p, n) = frame(false);
+                assert_eq!(draws, d);
+                assert_eq!(bindings, p);
+                assert!(groups < n / 2);
+            }
+        }
+    }
+
+    #[test]
+    fn settled_solid_commands_rebase_only_for_the_same_eye_and_allocation() {
+        let mut lods = Tiles::default();
+        let a = TileKey {
+            x: -2,
+            z: 0,
+            level: 0,
+        };
+        let b = TileKey { x: 1, ..a };
+        let start = Instant::now();
+        for key in [a, b] {
+            lods.insert(key, whole_tile(1, Some(start)));
+        }
+        let view = Frustum::boxed(Vec3::splat(-100.), Vec3::splat(100.));
+        let now = start + FADE;
+        let mut scratch = Vec::new();
+        let mut visible = |lods: &mut Tiles<u32>, x| {
+            lods.take_visible(DVec3::new(x, 0., 0.), Some(&view), now, &mut scratch)
+        };
+        let first = visible(&mut lods, 0.);
+        lods.restore_visible(first);
+        let mut second = visible(&mut lods, 0.);
+        second[1].translucent = true;
+        let listed = second.clone();
+        let commands = [[12, 1, 0, 32, 5], [6, 1, 0, 56, 5], [18, 1, 0, 40, 6]];
+        let pages = [(1, None), (1, None), (2, None)];
+        lods.remember_solids(Vec3::ZERO, 5, &listed, &commands, &pages);
+        lods.restore_visible(second);
+        let third = visible(&mut lods, 0.);
+        let mut draws = Vec::new();
+        let mut bindings = Vec::new();
+        let mut runs = crate::gfx::page_runs::PageRuns::default();
+        assert!(!lods.append_solids(Vec3::Y, 2, &third, &mut draws, &mut bindings, &mut runs));
+        assert!(lods.append_solids(Vec3::ZERO, 2, &third, &mut draws, &mut bindings, &mut runs));
+        assert_eq!(
+            draws,
+            [[12, 1, 0, 32, 2], [6, 1, 0, 56, 2], [18, 1, 0, 40, 3]]
+        );
+        assert_eq!(bindings, pages);
+        assert!(third[1].translucent);
+        assert_eq!(runs.regroup(&mut draws, &mut bindings, 0).len(), 2);
+        lods.restore_visible(third);
+        // Arena compaction invalidates bases, even at the same camera.
+        for tile in lods.values_mut() {
+            *tile.mesh += 1;
+        }
+        for _ in 0..2 {
+            let list = visible(&mut lods, 0.);
+            assert!(!lods.append_solids(
+                Vec3::ZERO,
+                2,
+                &list,
+                &mut draws,
+                &mut bindings,
+                &mut runs
+            ));
+            lods.restore_visible(list);
+        }
+        lods.remember_solids(Vec3::ZERO, 5, &listed, &commands, &pages);
+        for _ in 0..2 {
+            let list = visible(&mut lods, 4.);
+            assert!(!lods.append_solids(
+                Vec3::ZERO,
+                2,
+                &list,
+                &mut draws,
+                &mut bindings,
+                &mut runs
+            ));
+            lods.restore_visible(list);
+        }
+    }
+
+    #[test]
+    fn a_settled_view_tracks_publication_fades_removal_and_camera_changes() {
+        let mut lods = Tiles::default();
+        let a = TileKey {
+            x: -2,
+            z: 0,
+            level: 0,
+        };
+        let b = TileKey { x: 1, ..a };
+        let start = Instant::now();
+        let now = start + FADE;
+        let all = Frustum::boxed(Vec3::splat(-100.0), Vec3::splat(100.0));
+        let east = Frustum::boxed(Vec3::ZERO, Vec3::splat(100.0));
+        let mut scratch = Vec::new();
+        let mut draw = |lods: &mut Tiles<u32>, x, view, time| {
+            let camera = DVec3::new(x, 0.0, 0.0);
+            let visible = lods.take_visible(camera, view, time, &mut scratch);
+            let drawn: Vec<_> = visible
+                .iter()
+                .map(|v| (v.key, v.origin[0], v.fade != 0))
+                .collect();
+            lods.restore_visible(visible);
+            drawn
+        };
+        lods.insert(a, whole_tile(1, Some(start)));
+        lods.insert(b, whole_tile(2, None));
+        for _ in 0..2 {
+            assert_eq!(draw(&mut lods, 0., Some(&all), now), [(a, -32., false)]);
+        }
+        lods.get_mut(&b).unwrap().shown = Some(now);
+        assert_eq!(
+            draw(&mut lods, 0., Some(&all), now),
+            [(a, -32., false), (b, 16., true)]
+        );
+        let settled = now + FADE;
+        assert_eq!(
+            draw(&mut lods, 0., Some(&all), settled),
+            [(a, -32., false), (b, 16., false)]
+        );
+        assert_eq!(
+            draw(&mut lods, 4., Some(&all), settled),
+            [(b, 12., false), (a, -36., false)]
+        );
+        assert_eq!(draw(&mut lods, 4., Some(&east), settled), [(b, 12., false)]);
+        assert!(draw(&mut lods, 4., None, settled).is_empty());
+        assert_eq!(draw(&mut lods, 4., Some(&east), settled), [(b, 12., false)]);
+        lods.remove(&b);
+        assert!(draw(&mut lods, 4., Some(&east), settled).is_empty());
+        lods.insert(b, whole_tile(3, Some(start)));
+        assert_eq!(draw(&mut lods, 4., Some(&east), settled), [(b, 12., false)]);
+    }
+
+    #[test]
     fn cell_walk_matches_individual_mesh_tests_through_replacement_and_removal() {
         let start = Instant::now();
         let now = start + Duration::from_millis(150);
@@ -1316,7 +1531,11 @@ mod tests {
             let mut expected = Vec::new();
             for (&k, tile) in lods.iter() {
                 let origin = DVec3::from(k.origin().map(f64::from)) - camera;
-                let Some(distance) = tile.bounds.visible(origin, &view) else {
+                let drawn = match &tile.previous {
+                    Some(old) => old.bounds,
+                    None => tile.bounds,
+                };
+                let Some(distance) = drawn.visible(origin, &view) else {
                     continue;
                 };
                 let fade = match tile.dying {
@@ -1343,15 +1562,21 @@ mod tests {
             assert_eq!(got, expected);
             actual.into_iter().map(|v| v.key).collect::<Vec<_>>()
         };
-        // Exactly touching the replacement; then only the stand-in touches:
-        // the broad phase must not change the original leaf decision.
+        // Exactly touching the replacement, then only the stand-in.
         let slice = |x| Frustum::boxed(Vec3::new(x, 90.0, 0.0), Vec3::new(x + 1.0, 92.0, 1.0));
         assert_eq!(check(&lods, DVec3::ZERO, slice(16.0)), [edge]);
-        assert!(check(&lods, DVec3::ZERO, slice(17.0)).is_empty());
+        assert_eq!(check(&lods, DVec3::ZERO, slice(17.0)), [edge]);
         let view = Frustum::boxed(Vec3::splat(-100.0), Vec3::splat(100.0));
         for x in [-260.0, -128.25, 0.5, 147.0] {
             check(&lods, DVec3::new(x, 0.0, -64.0), view);
         }
+        let mut tracker = LodTracker::default();
+        tracker.record_uploaded(edge, true, true);
+        assert!(tracker.expire_previous(&mut lods, now).is_empty());
+        assert_eq!(check(&lods, DVec3::ZERO, slice(17.0)), [edge]);
+        assert_eq!(tracker.expire_previous(&mut lods, start + FADE), [2]);
+        assert!(check(&lods, DVec3::ZERO, slice(17.0)).is_empty());
+        assert_eq!(check(&lods, DVec3::ZERO, slice(16.0)), [edge]);
         lods.remove(&edge);
         assert!(check(&lods, DVec3::ZERO, slice(16.0)).is_empty());
     }
@@ -1500,6 +1725,114 @@ mod tests {
     }
 
     #[test]
+    fn reversing_a_retirement_keeps_the_tile_visible_during_uploads() {
+        let key = TileKey {
+            x: 0,
+            z: 0,
+            level: 1,
+        };
+        let now = Instant::now() + FADE;
+        let view = Frustum::boxed(Vec3::splat(-64.), Vec3::splat(64.));
+        for keep in [false, true] {
+            let mut lods = Tiles::default();
+            let mut tracker = LodTracker::default();
+            lods.insert(key, whole_tile(1, Some(now - FADE)));
+            tracker.finish_batch(
+                &mut lods,
+                [key].into_iter().collect(),
+                None,
+                &FxHashSet::default(),
+                now,
+            );
+            assert!(lods[&key].dying.is_some());
+            let mut released = Vec::new();
+            let old = lods.remove(&key).unwrap();
+            let (shown, previous) = old.remesh(keep, |mesh| released.push(mesh));
+            tracker.record_uploaded(key, shown.is_some(), previous.is_some());
+            lods.insert(
+                key,
+                Tile {
+                    previous,
+                    ..whole_tile(2, shown)
+                },
+            );
+            let mut drawn = Vec::new();
+            lods.visible(DVec3::ZERO, &view, now + FADE / 2, &mut drawn);
+            assert_eq!(drawn.len(), 1);
+            assert_eq!(drawn[0].fade, 0);
+            assert_eq!(drawn[0].old, keep);
+            assert_tracker_matches(&tracker, &lods);
+            tracker.finish_batch(
+                &mut lods,
+                FxHashSet::default(),
+                None,
+                &FxHashSet::default(),
+                now + FADE / 2,
+            );
+            released.extend(tracker.expire_previous(&mut lods, now + FADE * 2));
+            assert_eq!(released, [1]);
+            assert!(tracker.collect_faded(&lods, now + FADE * 2).is_empty());
+            assert_eq!(*lods[&key].mesh, 2);
+        }
+    }
+
+    #[test]
+    fn zoom_out_only_fades_over_complete_coverage_for_the_duration() {
+        let start = Instant::now() + FADE;
+        let parent = TileKey {
+            x: -1,
+            z: -1,
+            level: 2,
+        };
+        // Three half-size quadrants and the fourth split once more.
+        let children = [
+            (-2, -2, 1),
+            (-1, -2, 1),
+            (-2, -1, 1),
+            (-2, -2, 0),
+            (-1, -2, 0),
+            (-2, -1, 0),
+            (-1, -1, 0),
+        ]
+        .map(|(x, z, level)| TileKey { x, z, level });
+        for (count, earlier, fade) in [
+            (1, false, false),
+            (6, false, false),
+            (7, true, false),
+            (7, false, true),
+        ] {
+            let mut lods = Tiles::default();
+            let mut tracker = LodTracker::default();
+            lods.insert(parent, whole_tile(1, None));
+            tracker.record_uploaded(parent, false, false);
+            for &child in &children[..count] {
+                lods.insert(child, whole_tile(2, Some(start - FADE)));
+            }
+            if earlier {
+                lods.get_mut(&children[0]).unwrap().dying = Some(start - FADE / 2);
+                tracker.mark_dying(children[0]);
+            }
+            tracker.finish_batch(
+                &mut lods,
+                children[..count].iter().copied().collect(),
+                None,
+                &FxHashSet::default(),
+                start,
+            );
+            assert_tracker_matches(&tracker, &lods);
+            assert_eq!(
+                fade_code(lods[&parent].shown, parent.level, start).unwrap() != 0,
+                fade,
+                "{count} children, earlier={earlier}"
+            );
+            assert_eq!(
+                fade_code(lods[&parent].shown, parent.level, start + FADE),
+                Some(0)
+            );
+        }
+    }
+
+    #[test]
     fn finish_batch_matches_full_scan_for_empty_and_non_empty_removals() {
         let t0 = Instant::now();
         let t1 = t0 + Duration::from_millis(100);
@@ -1543,19 +1876,8 @@ mod tests {
                       keep: bool,
                       mesh_id: u32| {
             let (shown, previous) = match lods.remove(&key) {
-                Some(old) if old.dying.is_none() => match old.previous {
-                    Some(prev) => (old.shown, Some(prev)),
-                    None if keep => (
-                        old.shown,
-                        Some(Box::new(StandIn {
-                            mesh: mesh_id,
-                            bounds: old.bounds,
-                            since: None,
-                        })),
-                    ),
-                    None => (old.shown, None),
-                },
-                _ => (None, None),
+                Some(old) => old.remesh(keep, |_| {}),
+                None => (None, None),
             };
             tracker.record_uploaded(key, shown.is_some(), previous.is_some());
             lods.insert(
@@ -1599,7 +1921,7 @@ mod tests {
         let whole_t0 = t0.checked_sub(FADE).unwrap_or(t0);
         assert_eq!(fast[&parent].shown, Some(whole_t0));
         let previous = fast[&parent].previous.as_ref().unwrap();
-        assert_eq!((previous.mesh, previous.since), (10, Some(t0)));
+        assert_eq!((previous.mesh, previous.since), (1, Some(t0)));
 
         // Batch 2: non-empty removed covering:
         // - `parent` replaced by finer `child0` & `child1` (over_replaced=true, alone=false)

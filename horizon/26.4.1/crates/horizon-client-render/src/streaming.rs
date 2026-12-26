@@ -197,8 +197,17 @@ pub trait ChunkGenerator: Send + Sync + 'static {
 }
 pub type LodDetail = ((i32, i32), Arc<[crate::lod::Column; 256]>);
 
+/// Membership in a fixed local detail plan. Captures immutable state only.
+pub type DetailFootprint = Arc<dyn Fn((i32, i32)) -> bool + Send + Sync>;
+
 /// Independent, thread-owned far-terrain sampling state.
 pub trait LodSampler: Send {
+    /// Called on a sampling worker for an optional stand-in only. True if
+    /// reading it costs as much as its final tiles. The default preserves
+    /// early coverage for generators, remote sources and sparse saves.
+    fn skip_backdrop(&self, _x: i32, _z: i32, _stride: i32) -> bool {
+        false
+    }
     /// The owning view is going away. Long batches may stop at a complete
     /// chunk boundary. Never publish a partial tile or a placeholder.
     fn set_stop_flag(&mut self, _stop: Arc<std::sync::atomic::AtomicBool>) {}
@@ -209,6 +218,9 @@ pub trait LodSampler: Send {
     fn fork(&self) -> Option<Box<dyn LodSampler>> {
         None
     }
+    /// Optional scope for speculation around the next request. A source
+    /// without speculative batches may ignore it. Never omit requested keys.
+    fn set_detail_footprint(&mut self, _view: DetailFootprint) {}
     fn request_detail(&mut self, _chunks: &[(i32, i32)], _center: [i32; 2]) {}
     fn drain_details(&mut self) -> Vec<LodDetail> {
         Vec::new()

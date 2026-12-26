@@ -1912,6 +1912,24 @@ fn saved_far_surface_reads_builds_and_water_without_gameplay_chunks() {
     chunk.set(11, 125, 11, stone.0);
     chunk.set(14, 127, 14, stone.0);
     chunk.set(14, 112, 14, stone.0);
+    // The next section has no terrain of its own. The grass at its
+    // bottom still has support, the adjacent blossom floats in air.
+    let lower = assets
+        .registry
+        .default_state("minecraft:tall_grass")
+        .unwrap();
+    let mut descriptor = assets.registry.state(lower).unwrap().clone();
+    descriptor.properties.insert("half".into(), "upper".into());
+    let upper = assets.registry.id(&descriptor).unwrap();
+    let blossom = assets
+        .registry
+        .default_state("minecraft:dandelion")
+        .unwrap();
+    chunk.set(13, 127, 15, dirt.0);
+    chunk.set(13, 128, 15, lower.0);
+    chunk.set(13, 129, 15, upper.0);
+    chunk.set(12, 126, 15, dirt.0);
+    chunk.set(12, 128, 15, blossom.0);
     for y in 95..98 {
         chunk.set(2, y, 6, stone.0);
     }
@@ -1972,6 +1990,18 @@ fn saved_far_surface_reads_builds_and_water_without_gameplay_chunks() {
         0x70a0,
         "neighbor face light uses separate sky/block channels"
     );
+    let grass = &surfaces[15 * 16 + 13];
+    assert_eq!(grass.surface.unwrap().height, 128);
+    assert_eq!(
+        grass
+            .spans
+            .iter()
+            .map(|s| (s.min, s.max, s.state))
+            .collect::<Vec<_>>(),
+        [(127, 128, dirt), (128, 129, lower), (129, 130, upper)]
+    );
+    assert!(grass.spans.iter().all(|s| s.light == 0x30f0));
+    assert_eq!(surfaces[15 * 16 + 12].spans.len(), 1, "no floating flower");
     let boundaries = &surfaces[14 * 16 + 14].spans;
     assert_eq!(boundaries.len(), 2);
     assert!(
@@ -2057,6 +2087,7 @@ fn saved_far_surface_reads_builds_and_water_without_gameplay_chunks() {
         biomes: Arc::new(biomes),
     });
     let mut sampler = SavedLodSampler {
+        hanging: crate::lod::HangingStates::new(generator.registry.registry),
         stop: Arc::default(),
         generator,
         inner: Box::new(SavedOnly(Vec::new())),

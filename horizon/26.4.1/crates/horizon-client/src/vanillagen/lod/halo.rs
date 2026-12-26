@@ -12,51 +12,74 @@ struct Retained {
     bytes: usize,
 }
 
-/// Snapshot of the neighbours that can use an undecorated copy. Bit
-/// (dz + 1) * 3 + dx + 1 is the neighbouring batch at offset (dx, dz).
+/// Nearby independent batches that can use undecorated copies.
+/// A joined region can extend across two batch origins on each axis.
 struct Neighbours {
-    origin: (i32, i32),
-    mask: u16,
+    view: Option<Arc<FeatureView>>,
+    upcoming: Vec<(i32, i32)>,
 }
 
 impl Neighbours {
-    fn needs(&self, key: (i32, i32)) -> bool {
-        let side = |offset| {
-            if offset < 2 {
-                -1
-            } else if offset >= BATCH - 2 {
-                1
-            } else {
-                0
-            }
-        };
-        let dx = side(key.0 - self.origin.0);
-        let dz = side(key.1 - self.origin.1);
-        let wanted = |x: i32, z: i32| self.mask & (1 << ((z + 1) * 3 + x + 1)) != 0;
-        wanted(dx, 0) || wanted(0, dz) || wanted(dx, dz)
+    fn needs(&self, (x, z): (i32, i32)) -> bool {
+        self.upcoming.iter().any(|&(ax, az)| {
+            (ax - 2..ax + BATCH + 2).contains(&x) && (az - 2..az + BATCH + 2).contains(&z)
+        })
     }
 }
 
 #[derive(Default)]
-pub(super) struct Halo(Arc<Mutex<Retained>>, Option<Neighbours>);
+pub(super) struct Halo {
+    cache: Arc<Mutex<Retained>>,
+    neighbours: Option<Neighbours>,
+    pub(super) footprint: Option<DetailFootprint>,
+}
 
 impl Halo {
-    /// A snapshot affects only admission. Changed requests can always
+    pub(super) fn view(&self) -> Option<&FeatureView> {
+        self.neighbours.as_ref()?.view.as_deref()
+    }
+
+    /// The neighbour list affects only admission. Changed requests can always
     /// read an existing copy, and misses always use the ordinary generator.
     pub(super) fn for_batch(
         &self,
         origin: (i32, i32),
+        view: Option<Arc<FeatureView>>,
         upcoming: impl Iterator<Item = (i32, i32)>,
     ) -> Self {
-        let mut mask = 0;
-        for (x, z) in upcoming.take(12) {
-            let dx = (x - origin.0) / BATCH;
-            let dz = (z - origin.1) / BATCH;
-            if dx.abs().max(dz.abs()) == 1 {
-                mask |= 1 << ((dz + 1) * 3 + dx + 1);
-            }
+        let upcoming = upcoming
+            .take(12)
+            .filter(|&(x, z)| (x - origin.0).abs().max((z - origin.1).abs()) <= 2 * BATCH)
+            .collect();
+        Self {
+            cache: self.cache.clone(),
+            neighbours: Some(Neighbours { view, upcoming }),
+            footprint: None,
         }
-        Self(self.0.clone(), Some(Neighbours { origin, mask }))
+    }
+
+    /// A joined job can be several batches wide. Share the same bounded
+    /// store and select only margins adjacent to another requested batch.
+    pub(super) fn for_group(&self, origins: &[(i32, i32)], queued: &[(i32, i32)]) -> Self {
+        let upcoming = queued
+            .iter()
+            .copied()
+            .map(batch_origin)
+            .take(32)
+            .filter(|&(x, z)| {
+                origins
+                    .iter()
+                    .any(|&(a, b)| x.abs_diff(a).max(z.abs_diff(b)) <= BATCH as u32)
+            })
+            .collect();
+        Self {
+            cache: self.cache.clone(),
+            neighbours: Some(Neighbours {
+                view: None,
+                upcoming,
+            }),
+            footprint: None,
+        }
     }
 
     /// Never reuse the result of decorating a neighbour. Each worker gets
@@ -71,17 +94,17 @@ impl Halo {
         if !shared(key.0) && !shared(key.1) {
             return worker.generate_proto(ChunkPos::new(key.0, key.1));
         }
-        let hit = self.0.lock().unwrap().terrain.get(&key).cloned();
+        let hit = self.cache.lock().unwrap().terrain.get(&key).cloned();
         if let Some(fresh) = hit.and_then(|proto| proto.copy_for_preview()) {
             return Ok(fresh);
         }
         let chunk = worker.generate_proto(ChunkPos::new(key.0, key.1))?;
-        if self.1.as_ref().is_none_or(|n| n.needs(key))
+        if self.neighbours.as_ref().is_none_or(|n| n.needs(key))
             && let Some(fresh) = chunk.copy_for_preview()
         {
             let bytes = fresh.heap_bytes().into_iter().sum::<usize>();
             if bytes <= MAX_BYTES {
-                let mut retained = self.0.lock().unwrap();
+                let mut retained = self.cache.lock().unwrap();
                 if !retained.terrain.contains_key(&key) {
                     while retained.terrain.len() >= MAX_CHUNKS || retained.bytes + bytes > MAX_BYTES
                     {

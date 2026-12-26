@@ -607,38 +607,46 @@ fn far_corner(lo: vec3<u32>, hi: vec3<u32>, corner: u32) -> ArenaCorner {
         let lower = (lo.y & 0xff0fffffu) | ((flags >> 5u) & 0x00f00000u);
         return ArenaCorner(pos, vec3(uv, select(lo.y, lower, foot), lo.x));
     }
-    let reversed = (hi.z >> 2u) & 1u;
-    let u0 = f32(bitcast<i32>(hi.x << 6u) >> 6u);
-    let u1 = u0 + f32((hi.z >> 3u) & 0x7ffu);
-    let base_v = f32(bitcast<i32>(hi.y << 6u) >> 6u);
-    let base = vec3(f32(bitcast<i32>(lo.z << 8u) >> 8u), base_v,
-                    base_v + f32((hi.z >> 14u) & 0x7ffu));
-    // The eighths used by snow and the one-ninth inset used by fluids
-    // share a nibble. Keep the subtraction order of the CPU mesher.
-    let low = (lo.z >> 24u) & 15u;
-    let code_y = select(vec3(0u, low, lo.z >> 28u), vec3(low, 0u, 0u), axis == 0u);
-    let edges = select(base + vec3<f32>(code_y) * 0.125,
-                       (base + vec3(1.0)) - vec3(1.0 / 9.0), code_y == vec3(8u));
-    let plane = edges.x;
-    let v0 = edges.y;
-    let v1 = edges.z;
-    // `points.reverse()`, which is what the mesher does for Down, South and East.
-    let c = select(corner, 3u - corner, reversed == 1u);
-    let far_v = select(v0, v1, c <= 1u);
-    // Axis X runs its u the other way round, as that function's `points` do.
-    let first = c == 0u || c == 3u;
-    let far_u = select(select(u1, u0, first), select(u0, u1, first), axis == 2u);
-    // 0: the plane is y, u is x and v is z. 1: the plane is z, u is x, v is y.
-    // 2: the plane is x, u is z and v is y.
-    var pos = vec3(far_u, plane, far_v);
-    if axis == 1u {
-        pos = vec3(far_u, far_v, plane);
-    } else if axis == 2u {
-        pos = vec3(plane, far_v, far_u);
+    // Reversing the winding swaps the V endpoints but leaves the
+    // middle two corners at the same U. X faces run U the other way.
+    let du = (hi.z >> 3u) & 0x7ffu;
+    let dv = (hi.z >> 14u) & 0x7ffu;
+    let at_u1 = (((corner + 1u) & 2u) != 0u) != (axis == 2u);
+    let at_v0 = (corner >= 2u) != ((hi.z & 4u) != 0u);
+    let u_step = select(0u, du, at_u1);
+    let v_step = select(0u, dv, at_v0);
+    let u0 = bitcast<i32>(hi.x << 6u) >> 6u;
+    let v0 = bitcast<i32>(hi.y << 6u) >> 6u;
+    let u = f32(u0 + i32(u_step));
+    var v = f32(v0 + i32(dv - v_step));
+    var plane = f32(bitcast<i32>(lo.z << 8u) >> 8u);
+    // Whole blocks use their packed extents directly. Only Y can have
+    // a fractional edge. Match the mesher's rounding order for fluids.
+    var tex_v = v_step * u32(TILED_UV_STEPS);
+    if (lo.z >> 24u) != 0u {
+        let low = (lo.z >> 24u) & 15u;
+        let high = lo.z >> 28u;
+        let surface = axis == 0u;
+        let inset = select(select(high, low, at_v0), low, surface);
+        let base = select(v, plane, surface);
+        let y = select(base + f32(inset) * 0.125, (base + 1.0) - 1.0 / 9.0, inset == 8u);
+        if surface {
+            plane = y;
+        } else {
+            v = y;
+            // The sprite starts at floor(-v1). A nonzero upper fraction
+            // reaches into exactly one more integral block.
+            let top = f32(v0 + i32(dv) + select(0, 1, high != 0u));
+            tex_v = u32((top - v) * TILED_UV_STEPS + 0.5);
+        }
     }
-    // The UV is counted from floor([u0, -v1]), including the exposed edge
-    // between snow layers of different heights.
-    let uv = vec2<u32>(vec2(far_u - u0, ceil(v1) - far_v) * TILED_UV_STEPS + vec2(0.5));
+    let pos = vec3(select(u, plane, axis == 2u), select(v, plane, axis == 0u),
+                   select(select(u, v, axis == 0u), plane, axis == 1u));
+    // Reflected cube textures keep their original geometry and winding.
+    let mirror = (hi.z & 0x02000000u) != 0u;
+    let tex_u = select(u_step, du - u_step, mirror && axis != 0u);
+    let tile_v = select(tex_v, (dv - v_step) * u32(TILED_UV_STEPS), mirror && axis == 0u);
+    let uv = tex_u * u32(TILED_UV_STEPS) | (tile_v << 16u);
     // Two brightness ratios follow each edge. Preserve HDR and emission.
     let codes = select(hi.x, hi.y, corner >= 2u);
     let code = (codes >> (26u + (corner & 1u) * 3u)) & 7u;
@@ -646,11 +654,14 @@ fn far_corner(lo: vec3<u32>, hi: vec3<u32>, corner: u32) -> ArenaCorner {
     if code != 0u {
         let table = select(0x6699ccffu, 0xffaa80bfu, code > 3u);
         let brightness = (table >> ((code & 3u) * 8u)) & 255u;
-        let rgb = (vec3(lo.x) >> vec3(0u, 8u, 16u)) & vec3(255u);
-        let lit = (rgb * brightness + vec3(127u)) / vec3(255u);
-        color = (lo.x & 0xff000000u) | lit.x | (lit.y << 8u) | (lit.z << 16u);
+        // Round (channel * brightness) / 255 exactly. Red and blue fit
+        // in independent 16-bit lanes even after both additions.
+        let rb = (lo.x & 0x00ff00ffu) * brightness + 0x00800080u;
+        let g = ((lo.x >> 8u) & 255u) * brightness + 128u;
+        let rb8 = ((rb + ((rb >> 8u) & 0x00ff00ffu)) >> 8u) & 0x00ff00ffu;
+        color = (lo.x & 0xff000000u) | rb8 | ((g + (g >> 8u)) & 0xff00u);
     }
-    return ArenaCorner(bitcast<vec3<u32>>(pos), vec3(uv.x | (uv.y << 16u), lo.y, color));
+    return ArenaCorner(bitcast<vec3<u32>>(pos), vec3(uv, lo.y, color));
 }
 // A solid draw's vertex `vertex`, and the slot its block is found by (`block_slots`, 64
 // slots a block): the vertex's own, or its quad's record's. `packed`: it has a record.

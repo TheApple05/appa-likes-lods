@@ -2,10 +2,20 @@
   "upstream": "https://github.com/horizon-rust/horizon.git",
   "branches": {
     "26.4.1": {
-      "branch": "codex/appa-lods-next",
+      "branch": "codex/appa-fidelity-integrate",
       "base": "c2fa48c53ba54f2202b08cdba0fbcaf7ced29711",
-      "commit": "266c4b90102e9a054f5fdd0b44d3f8d301ee00da",
-      "tree": "45ee6d9992267fea17649f35080dac186ac023d1"
+      "commit": "b8a5470e7df062d3712fe25ee4818c5da7a3a0d1",
+      "tree": "d5ccbeb7831bb3d858a2172e227faf42e2757e80",
+      "delta": {
+        "after": "266c4b90102e9a054f5fdd0b44d3f8d301ee00da",
+        "bundle": "lod-vertical-264.bundle",
+        "sha256": "0cee37116b1f5b10cd4f7b6ea48e4d48e7749caf1208aed75aff5521edd3aa91"
+      },
+      "fidelity": {
+        "after": "4b869f7a611d40060d33720756d8eb617a0bf9ec",
+        "bundle": "lod-fidelity-264.bundle",
+        "sha256": "bf7ca57a4dc821c75889b4051d6a101e936600fcff76f7c58d959838c449b05f"
+      }
     },
     "26.3": {
       "branch": "codex/appa-lods-263",

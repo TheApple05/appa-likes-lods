@@ -151,6 +151,7 @@ pub mod data;
 pub use data::GeneratorData;
 #[cfg(test)]
 use data::{RING_CACHE_LIMIT, build_tags};
+mod lod_density;
 mod noise_settings;
 use noise_settings::DecodedNoiseSettings;
 /// Convert a data-generator `biome_parameters` report into the quantized
@@ -465,6 +466,7 @@ struct Pipeline<R: RandomSource> {
     /// sampled, for the noise fill of this chunk and its -X/-Z neighbours.
     lattice_cache: LatticeCache,
     sparse_lod: std::sync::OnceLock<bool>,
+    lod_lattices: lod_density::Lattices,
     biome_work: ChunkWork,
     carver_cache: CarverCache,
     pub(super) decoration: Option<Arc<super::generator_decoration::Decoration>>,
@@ -894,6 +896,7 @@ where
             biome_cache: BiomeCache::new(),
             lattice_cache: LatticeCache::new(),
             sparse_lod: std::sync::OnceLock::new(),
+            lod_lattices: lod_density::Lattices::default(),
             biome_work: ChunkWork::new(),
             carver_cache: CarverCache::new(),
             decoration: None,
@@ -2353,6 +2356,7 @@ pub struct StageTimings {
 /// when profiling so a normal game does not read the clock per column.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LodTimings {
+    pub reused_lattices: u64,
     pub density: std::time::Duration,
     pub steep: std::time::Duration,
     pub steep_columns: u64,
@@ -2609,6 +2613,7 @@ where
     fn release_caches(&self) {
         self.biome_cache.clear();
         self.lattice_cache.clear();
+        self.lod_lattices.clear();
         self.carver_cache.clear();
     }
     fn cache_census(&self) -> CacheCensus {
@@ -3190,9 +3195,30 @@ where
                 }
             }
         } else {
-            final_density
-                .sample_volume(&mut context, &mut densities, volume)
-                .map_err(stage("far density"))?;
+            // Full stride 1/2/4 tiles sample the identical 4x8x4 nodes.
+            // The sparse graph must explicitly support independent volumes.
+            let share = !approximate
+                && side == 16
+                && matches!(width, 1 | 2 | 4)
+                && ox.rem_euclid(16 * width) == 0
+                && oz.rem_euclid(16 * width) == 0
+                && self.mod_terrain.is_none()
+                && self.coordinate_map.is_none()
+                && *self.lod_lattices.independent.get_or_init(|| {
+                    horizon_core::density::is_sparse_batchable(final_density, &context, false)
+                });
+            if share && self.lod_lattices.fill(volume, &mut densities) {
+                if let Some(t) = &mut worker.lod_timings {
+                    t.reused_lattices += 1;
+                }
+            } else {
+                final_density
+                    .sample_volume(&mut context, &mut densities, volume)
+                    .map_err(stage("far density"))?;
+                if share {
+                    self.lod_lattices.remember(volume, &densities);
+                }
+            }
         }
         if let (Some(t), Some(clock)) = (&mut worker.lod_timings, &mut clock) {
             t.density += lap(clock);
@@ -4273,6 +4299,61 @@ mod tests {
     use super::super::biome_chunks::CACHE_LIMIT;
     use super::*;
     use std::collections::HashMap;
+    #[test]
+    #[ignore = "daily"]
+    fn far_lattice_keeps_every_surface_span_and_steep_column_across_workers() {
+        let root = crate::test_prepared::mandatory_prepared_root("worldgen/world_presets.json");
+        let registry: &'static BlockRegistry = Box::leak(Box::new(
+            crate::level::data::load_registry(&root).expect("registry"),
+        ));
+        let data = GeneratorData::load(&root.join("worldgen"), registry).expect("worldgen data");
+        let generator = OverworldGenerator::without_structures(data, 1234).expect("generator");
+        let baseline = |(s, spans): &LodColumn| {
+            (
+                s.map(|s| (s.height, s.state, s.water, s.biome)),
+                spans.clone(),
+            )
+        };
+        for (ox, oz, parent) in [(704, 768, 4), (-640, -64, 4), (512, -288, 2)] {
+            generator.release_caches();
+            let mut first = generator.worker();
+            let mut child = generator.worker();
+            child.profile_lod(true);
+            let mut cases = Vec::new();
+            for stride in [1, 2].into_iter().filter(|&w| w < parent) {
+                let edge = 16 * (parent - stride);
+                for (dx, dz) in [(0, 0), (edge, 0), (0, edge), (edge, edge)] {
+                    let (x, z) = (ox + dx + stride / 2, oz + dz + stride / 2);
+                    let expected = child.lod_grid(x, z, stride, 16, false).unwrap();
+                    cases.push((x, z, stride, expected));
+                }
+            }
+            assert_eq!(child.profile_lod(true).unwrap().reused_lattices, 0);
+            generator.release_caches();
+            first
+                .lod_grid(ox + parent / 2, oz + parent / 2, parent, 16, false)
+                .unwrap();
+            for (x, z, stride, expected) in &cases {
+                let fresh = child.lod_grid(*x, *z, *stride, 16, false).unwrap();
+                assert_eq!(fresh.len(), expected.len());
+                for (i, (a, b)) in fresh.iter().zip(expected).enumerate() {
+                    assert_eq!(
+                        baseline(a),
+                        baseline(b),
+                        "({x},{z}) width {stride} cell {i}"
+                    );
+                }
+            }
+            assert_eq!(
+                child.profile_lod(true).unwrap().reused_lattices,
+                cases.len() as u64
+            );
+            child.lod_grid(ox, oz, 1, 16, true).unwrap();
+            generator.release_caches();
+            child.lod_grid(ox, oz, 1, 16, false).unwrap();
+            assert_eq!(child.profile_lod(false).unwrap().reused_lattices, 0);
+        }
+    }
     #[test]
     fn out_from_origin_preserves_order_and_handles_extreme_positive_steps() {
         assert_eq!(out_from_origin(4, 0, 8, 2), [4, 6, 2, 8, 0]);
