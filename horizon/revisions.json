@@ -4,8 +4,8 @@
     "26.4.1": {
       "branch": "codex/fidelity-sand-stability",
       "base": "c2fa48c53ba54f2202b08cdba0fbcaf7ced29711",
-      "commit": "5004ba10c79e17d6c5ae01faf43a3507f730af71",
-      "tree": "c59f86b1f21b2ef5f9c36b3012c82fdb224ba0c9",
+      "commit": "8ba8701d29a234d6f5f6b5e6980fc5f8b4f86c25",
+      "tree": "0d95e747afb1229c22e18f044dbb26043edbd36b",
       "delta": {
         "after": "266c4b90102e9a054f5fdd0b44d3f8d301ee00da",
         "bundle": "lod-vertical-264.bundle",
@@ -19,7 +19,7 @@
       "shoreline": {
         "after": "b8a5470e7df062d3712fe25ee4818c5da7a3a0d1",
         "bundle": "lod-shoreline-264.bundle",
-        "sha256": "648caa699c9ad54b82f4510d807f80e0c62a932b9457363d732e5ee7f81084b9"
+        "sha256": "c912cd5d78f6fb8b394ab3eae986c10cc7994cc26a94503016d7c9e369a850b5"
       }
     },
     "26.3": {

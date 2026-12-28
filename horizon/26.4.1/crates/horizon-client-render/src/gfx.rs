@@ -12993,11 +12993,9 @@ impl Renderer {
                                     section_instance(v.origin, code, visibility(section)),
                                 ))
                             })
-                            .chain(visible_lods.iter().filter_map(|v| {
-                                let id = lods[&v.key].drawn().flat_id?;
-                                Some((id, v.instance()))
-                            }))
-                            .chain(shadow_lods.iter().filter_map(|v| {
+                            // A caster and a visible tile can share a flat ID. Write the
+                            // visible instance last so its backing level survives.
+                            .chain(shadow_lods.iter().chain(&visible_lods).filter_map(|v| {
                                 let id = lods[&v.key].drawn().flat_id?;
                                 Some((id, v.instance()))
                             })),

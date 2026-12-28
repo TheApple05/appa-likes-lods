@@ -41,6 +41,8 @@ The scorer rejects unclean exits, unsettled views, mismatched poses and incorrec
 
 ## Shoreline shimmer
 
+The [native renderer comparison](bench/renderer_review/overlap) shows the same depth conflict as [Horizon PR #30490](https://github.com/horizon-rust/horizon/pull/30490). The archive includes a follow-up at `8ba8701d29a2` that writes visible tiles after shadow casters when they share an origin slot. Shader packs with their own terrain programs control their own depth. The gameplay measurements below are from the first fix, which remains in the bundle.
+
 At `5004ba10c79e`, a finer tile takes priority over a coarser tile when both draw the same plane. A single child can appear before the other three. The parent still covers them until the transition finishes.
 
 Two 1920 × 1080 Vulkan captures on an RTX 3090 used the same seed 1234 save, settings, warm cache and 30 fps camera path. Full detail was enabled at 6 near chunks and 32 total. Looking away and returning immediately exposed the overlap. The camera moved from (-540, 108, 54) to (-500, 102, 67) over 5.733 seconds. The field of view narrowed from 9 to 8 degrees.

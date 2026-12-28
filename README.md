@@ -6,7 +6,7 @@ Horizon distant terrain development for Minecraft 26.4.1. The 26.3 overlay prese
 
 | Path | Contents |
 | --- | --- |
-| [26.4.1](horizon/26.4.1) | Changed source files at `5004ba10c79e`, with their original Horizon paths |
+| [26.4.1](horizon/26.4.1) | Changed source files at `8ba8701d29a2`, with their original Horizon paths |
 | [26.3](horizon/26.3) | Changed source files at `1f7bc6e78f8f` |
 | [History](horizon/lod-history.bundle) | 121 project commits, including the earlier 26.4.1 branch at `d33bd181cc6e` |
 | [26.4.1 update](horizon/lod-vertical-264.bundle) | Mesh scheduling, draw-list reuse, adaptive zoom and safer cache recovery after `266c4b90102e` |
@@ -41,6 +41,6 @@ git -C checkout rev-parse HEAD
 git -C checkout rev-parse "HEAD^{tree}"
 ```
 
-Expect commit `5004ba10c79e17d6c5ae01faf43a3507f730af71` and tree `c59f86b1f21b2ef5f9c36b3012c82fdb224ba0c9`. Use `refs/remotes/lod/appa-fidelity-integrate` for the original Fidelity build, `refs/remotes/lod/appa-vertical-ordinary` for the earlier 26.4.1 build or `refs/remotes/lod/appa-lods-263` for the older version in a separate checkout. Follow Horizon's build and resource preparation instructions in that checkout. The standalone retry patch targets its own clean upstream revision and should be tested separately.
+Expect commit `8ba8701d29a234d6f5f6b5e6980fc5f8b4f86c25` and tree `0d95e747afb1229c22e18f044dbb26043edbd36b`. Use `refs/remotes/lod/appa-fidelity-integrate` for the original Fidelity build, `refs/remotes/lod/appa-vertical-ordinary` for the earlier 26.4.1 build or `refs/remotes/lod/appa-lods-263` for the older version in a separate checkout. Follow Horizon's build and resource preparation instructions in that checkout. The standalone retry patch targets its own clean upstream revision and should be tested separately.
 
 Horizon source and changes retain the upstream notices and [license](horizon/26.4.1/LICENSE).
