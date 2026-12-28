@@ -6,11 +6,12 @@ Horizon distant terrain development for Minecraft 26.4.1. The 26.3 overlay prese
 
 | Path | Contents |
 | --- | --- |
-| [26.4.1](horizon/26.4.1) | Changed source files at `b8a5470e7df0`, with their original Horizon paths |
+| [26.4.1](horizon/26.4.1) | Changed source files at `5004ba10c79e`, with their original Horizon paths |
 | [26.3](horizon/26.3) | Changed source files at `1f7bc6e78f8f` |
 | [History](horizon/lod-history.bundle) | 121 project commits, including the earlier 26.4.1 branch at `d33bd181cc6e` |
 | [26.4.1 update](horizon/lod-vertical-264.bundle) | Mesh scheduling, draw-list reuse, adaptive zoom and safer cache recovery after `266c4b90102e` |
 | [Visual detail](horizon/lod-fidelity-264.bundle) | Foliage, water, biome blending, projected detail and continuous coverage after `4b869f7a611d` |
+| [Shoreline fix](horizon/lod-shoreline-264.bundle) | Orders overlapping LOD surfaces during refinement after `b8a5470e7df0` |
 | [Image comparison](Fidelity.md) | Matched 1440p captures, geometry checks, tradeoffs and reproduction steps |
 | [Revisions](horizon/revisions.json) | Exact upstream bases, branch heads and Git trees |
 | [Single-player retry](horizon/source-retry.patch) | [Matched game check](horizon/retry-check/) for automatic recovery after a slow server tick |
@@ -21,7 +22,7 @@ The [plan](Horizon-LOD-Plan.md) and [benchmark notes](Horizon-LOD-Benchmarks.md)
 
 ## Restore a full source checkout
 
-The folders above contain just the project changes. Restore the history first, then apply both 26.4.1 updates in order. Run these commands once at the repository root with a new, empty `checkout` path.
+The folders above contain just the project changes. Restore the history first, then apply the 26.4.1 updates in order. Run these commands once at the repository root with a new, empty `checkout` path.
 
 ```sh
 git init checkout
@@ -33,11 +34,13 @@ git -C checkout bundle verify ../horizon/lod-vertical-264.bundle
 git -C checkout fetch --no-tags ../horizon/lod-vertical-264.bundle "refs/heads/codex/appa-vertical-ordinary:refs/remotes/lod/appa-vertical-ordinary"
 git -C checkout bundle verify ../horizon/lod-fidelity-264.bundle
 git -C checkout fetch --no-tags ../horizon/lod-fidelity-264.bundle "refs/heads/codex/appa-fidelity-integrate:refs/remotes/lod/appa-fidelity-integrate"
-git -C checkout switch --no-track -c appa-lods refs/remotes/lod/appa-fidelity-integrate
+git -C checkout bundle verify ../horizon/lod-shoreline-264.bundle
+git -C checkout fetch --no-tags ../horizon/lod-shoreline-264.bundle "refs/heads/codex/fidelity-sand-stability:refs/remotes/lod/fidelity-sand-stability"
+git -C checkout switch --no-track -c appa-lods refs/remotes/lod/fidelity-sand-stability
 git -C checkout rev-parse HEAD
 git -C checkout rev-parse "HEAD^{tree}"
 ```
 
-Expect commit `b8a5470e7df062d3712fe25ee4818c5da7a3a0d1` and tree `d5ccbeb7831bb3d858a2172e227faf42e2757e80`. Use `refs/remotes/lod/appa-vertical-ordinary` for the previous 26.4.1 build or `refs/remotes/lod/appa-lods-263` for the older version in a separate checkout. Follow Horizon's build and resource preparation instructions in that checkout. The standalone retry patch targets its own clean upstream revision and should be tested separately.
+Expect commit `5004ba10c79e17d6c5ae01faf43a3507f730af71` and tree `c59f86b1f21b2ef5f9c36b3012c82fdb224ba0c9`. Use `refs/remotes/lod/appa-fidelity-integrate` for the original Fidelity build, `refs/remotes/lod/appa-vertical-ordinary` for the earlier 26.4.1 build or `refs/remotes/lod/appa-lods-263` for the older version in a separate checkout. Follow Horizon's build and resource preparation instructions in that checkout. The standalone retry patch targets its own clean upstream revision and should be tested separately.
 
 Horizon source and changes retain the upstream notices and [license](horizon/26.4.1/LICENSE).

@@ -1,6 +1,8 @@
 //! Group resident fine tiles at upload, not at every draw. Each tile lives in
 //! just one map. Tiles at least a cell wide have nothing to share a test with.
-use super::{Bounds, DVec3, Frustum, FxHashMap, Instant, SectionGpu, Tile, TileKey, Visible};
+use super::{
+    Bounds, DVec3, Frustum, FxHashMap, FxHashSet, Instant, SectionGpu, Tile, TileKey, Visible,
+};
 
 const WIDTH: i32 = 128;
 type Coord = (i32, i32);
@@ -53,6 +55,7 @@ pub(in crate::gfx) struct Tiles<M = SectionGpu> {
     /// The renderer gives this vector back after drawing. A settled view can
     /// keep its exact leaf order without walking and sorting again.
     sorted: Vec<Visible>,
+    ancestors: FxHashSet<TileKey>,
     settled: Option<(DVec3, [glam::Vec4; 6])>,
     repeated: bool,
     solid_eye: Option<glam::Vec3>,
@@ -66,6 +69,7 @@ impl<M> Default for Tiles<M> {
             fine: Default::default(),
             len: 0,
             sorted: Vec::new(),
+            ancestors: Default::default(),
             settled: None,
             repeated: false,
             solid_eye: None,
@@ -160,6 +164,8 @@ impl<M> Tiles<M> {
     /// tiles that left no longer use (`Renderer::release_settled_memory`,
     /// #19332): the tiles that stay keep theirs.
     pub(in crate::gfx) fn shrink_to_fit(&mut self) {
+        self.ancestors.clear();
+        self.ancestors.shrink_to_fit();
         self.sorted.shrink_to_fit();
         self.solids.shrink_to_fit();
         self.coarse.shrink_to_fit();
@@ -178,6 +184,7 @@ impl<M> Tiles<M> {
                 .sum::<usize>();
         capacity * (size_of::<TileKey>() + size_of::<Tile<M>>() + 1)
             + self.fine.capacity() * (size_of::<Coord>() + size_of::<Cell<M>>() + 1)
+            + self.ancestors.capacity() * (size_of::<TileKey>() + 1)
             + self.sorted.capacity() * size_of::<Visible>()
             + self.solids.capacity() * size_of::<Solid>()
     }
@@ -237,6 +244,19 @@ impl<M> Tiles<M> {
         self.solids.clear();
         out.clear();
         let settled = self.visible(camera, view, now, &mut out);
+        // A child can publish before its siblings. Neither it nor its
+        // uncut parent has to be fading or retiring yet. Use the draws
+        // themselves so a held mesh also gets ordered until it disappears.
+        let top = out.iter().map(|v| v.key.level).max().unwrap_or(0);
+        if top > 0 {
+            self.ancestors.clear();
+            for v in &out {
+                super::add_ancestors(&mut self.ancestors, v.key, top);
+            }
+            for v in &mut out {
+                v.backing = v.key.level > 0 && self.ancestors.contains(&v.key);
+            }
+        }
         super::sort_visible(&mut out, scratch);
         if settled {
             self.settled = fixed;

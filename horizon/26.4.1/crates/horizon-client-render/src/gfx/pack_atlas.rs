@@ -959,13 +959,13 @@ impl PackAtlas {
         // w is the source's emitted light, independent of sprite and smooth light.
         let mid_block = "(hz_known_source ? vec4((vec3(float(hz_source.y & 15u), float((hz_source.y >> 4u) & 15u), float((hz_source.y >> 8u) & 15u)) + 0.5 - hz_v_pos) * 64.0, float((hz_source.y >> 14u) & 15u)) : vec4(0.0))";
         let attributes = vec![
-            // section_instance stores 1 - visibility in a positive origin's mantissa.
+            // Only a section stores 1 - visibility in a positive origin's mantissa.
             // Negative origins encode a distant-terrain handover, fully visible here
             // just as terrain.wgsl's instance_visibility treats them.
             (
                 "mc_chunkFade",
                 "float",
-                "(hz_origin.w > 0.0 ? 1.0 - float(floatBitsToUint(hz_origin.w) & 0x7fffffu) / 8388608.0 : 1.0)",
+                "(hz_origin.w > 0.0 && hz_origin.w < 0.001 ? 1.0 - float(floatBitsToUint(hz_origin.w) & 0x7fffffu) / 8388608.0 : 1.0)",
             ),
             ("mc_Entity", "vec4", entity),
             ("at_midBlock", "vec4", mid_block),

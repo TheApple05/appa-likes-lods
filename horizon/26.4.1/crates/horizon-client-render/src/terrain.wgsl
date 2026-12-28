@@ -334,6 +334,15 @@ fn fade_depth(clip: vec4<f32>, w: f32, horizontal: vec2<f32>) -> vec4<f32> {
         let beyond = dot(horizontal, horizontal) - radius * radius;
         let overlap = 1.0 - clamp(beyond / (16.0 * radius + 64.0), 0.0, 1.0);
         scale -= 2e-3 * select(1.0, overlap, radius > 0.0);
+        // A coarse mesh can share a plane with an already published
+        // child. Give the finer surface a stable reverse-Z tie break.
+        // Whole tiles only carry a level while backing another draw.
+        // Incoming tiles already have their own forward bias below.
+        if code == 0u {
+            scale -= 8e-6 * f32(bitcast<u32>(w) & 31u);
+        } else if (code - 1u) % 129u >= 64u {
+            scale -= 8e-6 * f32((code - 1u) / 129u);
+        }
     }
     if code != 0u && (code - 1u) % 129u < 64u {
         scale *= 1.0 + 5e-6 * f32(64u - (code - 1u) % 129u);
@@ -397,7 +406,7 @@ fn instance_step(w: f32) -> f32 {
     return fract(abs(w));
 }
 fn instance_visibility(w: f32) -> f32 {
-    if w > 0.0 {
+    if w > 0.0 && w < 0.001 {
         return 1.0 - f32(bitcast<u32>(w) & 0x7fffffu) / 8388608.0;
     }
     return 1.0;

@@ -134,13 +134,19 @@ pub(super) struct LodTracker {
     unshown: FxHashSet<TileKey>,
 }
 
+fn add_ancestors(above: &mut FxHashSet<TileKey>, mut key: TileKey, top: u8) {
+    while key.level < top {
+        key = key.parent();
+        if !above.insert(key) {
+            break;
+        }
+    }
+}
+
 fn ancestors_of<'a>(keys: impl IntoIterator<Item = &'a TileKey>) -> FxHashSet<TileKey> {
     let mut above = FxHashSet::default();
     for &key in keys {
-        let mut key = key;
-        while key.level < MAX_LEVEL && above.insert(key.parent()) {
-            key = key.parent();
-        }
+        add_ancestors(&mut above, key, MAX_LEVEL);
     }
     above
 }
@@ -489,29 +495,14 @@ impl Bounds {
     }
 }
 
-/// A tile's instance: like a section's, with the UV step of merged faces.
-/// A fading tile's step is negated past its `fade_code`, which the shaders
-/// read back as the whole part (they take the step as `fract(abs(w))`).
-pub(super) fn instance(origin: [f32; 3], fade: u32) -> [f32; 4] {
-    let step = 1.0 / crate::mesher::TILED_UV_STEPS;
-    [
-        origin[0],
-        origin[1],
-        origin[2],
-        if fade == 0 {
-            step
-        } else {
-            -(fade as f32 + step)
-        },
-    ]
-}
-
 #[derive(Clone, Copy)]
 pub(super) struct Visible {
     pub key: TileKey,
     pub distance: u64,
     pub origin: [f32; 3],
     pub fade: u32,
+    /// This draw covers at least one smaller visible tile.
+    backing: bool,
     /// Replaced, standing until its replacements are whole: its water goes
     /// after theirs (`Renderer::render`'s water tiers), so depth leaves it only
     /// where they have none yet.
@@ -519,6 +510,23 @@ pub(super) struct Visible {
     /// Filled while gathering solid draws, from the mesh actually shown.
     /// This avoids looking up an opaque tile again in the water pass.
     pub translucent: bool,
+}
+
+impl Visible {
+    /// Whole tiles use an exact power-of-two UV step. Its mantissa can
+    /// carry the backing level without changing UVs or starting a fade.
+    /// Fading tiles already include the level in their dither code.
+    pub(super) fn instance(&self) -> [f32; 4] {
+        let step = 1.0 / crate::mesher::TILED_UV_STEPS;
+        let w = if self.fade != 0 {
+            -(self.fade as f32 + step)
+        } else if self.backing {
+            f32::from_bits(step.to_bits() | u32::from(self.key.level))
+        } else {
+            step
+        };
+        [self.origin[0], self.origin[1], self.origin[2], w]
+    }
 }
 
 /// Order by squared distance, breaking ties by tile. Scatter into the
@@ -657,6 +665,7 @@ impl<M> Tile<M> {
             distance,
             origin: origin.as_vec3().to_array(),
             fade,
+            backing: false,
             old: self.dying.is_some() || self.previous.is_some(),
             translucent: false,
         })
@@ -684,6 +693,7 @@ impl<M> Tile<M> {
             distance: 0,
             origin: origin.as_vec3().to_array(),
             fade,
+            backing: false,
             old: self.dying.is_some() || self.previous.is_some(),
             translucent: false,
         })
@@ -949,6 +959,7 @@ mod tests {
                         },
                         origin: [i as f32, 0., 0.],
                         fade: i as u32,
+                        backing: false,
                         old: i % 7 == 0,
                         translucent: i % 13 == 0,
                     })
@@ -1442,6 +1453,57 @@ mod tests {
             ));
             lods.restore_visible(list);
         }
+    }
+
+    #[test]
+    fn an_early_child_orders_only_its_backing_tiles_until_retirement() {
+        let mut tiles = Tiles::default();
+        let now = Instant::now() + FADE;
+        let view = Frustum::boxed(Vec3::splat(-128.), Vec3::splat(128.));
+        let child = TileKey {
+            x: -1,
+            z: 0,
+            level: 0,
+        };
+        let parent = child.parent();
+        let outer = parent.parent();
+        let neighbor = TileKey { x: 0, ..parent };
+        let whole = Some(now - FADE);
+        for (id, key) in [parent, outer, neighbor].into_iter().enumerate() {
+            tiles.insert(key, whole_tile(id as u32, whole));
+        }
+        tiles.insert(child, whole_tile(3, None));
+        let mut scratch = Vec::new();
+        let mut draw = |tiles: &mut Tiles<u32>, time| {
+            let visible = tiles.take_visible(DVec3::ZERO, Some(&view), time, &mut scratch);
+            let instances: FxHashMap<_, _> =
+                visible.iter().map(|v| (v.key, v.instance()[3])).collect();
+            tiles.restore_visible(visible);
+            instances
+        };
+        let step = 1.0 / crate::mesher::TILED_UV_STEPS;
+        let before = draw(&mut tiles, now);
+        assert!(!before.contains_key(&child));
+        assert_eq!(before[&parent], step);
+        // A newly published child over an unclipped, still-live parent.
+        tiles.get_mut(&child).unwrap().shown = whole;
+        let during = draw(&mut tiles, now);
+        assert_eq!(during[&child], step);
+        assert_eq!(during[&neighbor], step);
+        assert!(step < during[&parent] && during[&parent] < during[&outer]);
+        for key in [parent, outer] {
+            assert_eq!(during[&key].to_bits() & 0xff80_0000, step.to_bits());
+        }
+        // The fade can already report whole while the outgoing tile is
+        // still drawn. Keep the ordering through that last frame.
+        tiles.get_mut(&parent).unwrap().dying = Some(now);
+        tiles.get_mut(&child).unwrap().shown = Some(now);
+        assert_eq!(
+            draw(&mut tiles, now + FADE - Duration::from_millis(1)),
+            during
+        );
+        tiles.remove(&child);
+        assert_eq!(draw(&mut tiles, now + FADE)[&parent], step);
     }
 
     #[test]

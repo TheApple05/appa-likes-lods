@@ -37,3 +37,12 @@ python bench/fidelity_score.py reference after bench/fidelity.json after.json
 ```
 
 The scorer rejects unclean exits, unsettled views, mismatched poses and incorrect reference settings. The green and blue selections are color proxies. They also include other objects with similar colors.
+
+
+## Shoreline shimmer
+
+At `5004ba10c79e`, a finer tile takes priority over a coarser tile when both draw the same plane. A single child can appear before the other three. The parent still covers them until the transition finishes.
+
+Two 1920 × 1080 Vulkan captures on an RTX 3090 used the same seed 1234 save, settings, warm cache and 30 fps camera path. Full detail was enabled at 6 near chunks and 32 total. Looking away and returning immediately exposed the overlap. The camera moved from (-540, 108, 54) to (-500, 102, 67) over 5.733 seconds. The field of view narrowed from 9 to 8 degrees.
+
+On the sand below the yellow tree, a 17 × 7 pixel interior patch jumped by at least 15 brightness levels in 15 of the 29 frame pairs between frames 36 and 65 on `b8a5470e7df0`. The fixed build had zero such jumps. The largest change fell from 34.55 to 2.27 levels on a 0–255 scale. Both 90-frame stationary holds were stable. On frame 135 of a separate settled pass, the sampled canopy, grass and sugar cane regions matched pixel for pixel, and the trunk was 25 pixels wide in both builds. These are image checks on this route.
